@@ -1,0 +1,30 @@
+{
+  "name": "bound",
+  "version": "1.0.0",
+  "description": "Bound is a Solana trading desk with Lean 4 mint decoding, verified trade limits, and wallet-approved Jupiter buys.",
+  "main": "server.js",
+  "scripts": {
+    "build": "vite build && node scripts/publish.cjs",
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@solana/web3.js": "^1.98.4",
+    "lucide-react": "^1.88.0",
+    "motion": "^15.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
+  },
+  "overrides": {
+    "stream-json": "^3.6.0",
+    "uuid": "^11.1.1"
+  }
+}
