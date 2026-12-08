@@ -1,0 +1,4 @@
+.lake/
+vendor/
+build/*
+!build/report.json

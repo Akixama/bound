@@ -1,4 +1,5 @@
 import Bound.Gate
+import Bound.Bytes
 
 namespace Bound
 
@@ -10,29 +11,6 @@ structure DecodedMint where
   decimals : Nat
   extensionTypes : List Nat
   deriving Repr, DecidableEq
-
-def hexNibble (c : Char) : Option Nat :=
-  let n := c.toNat
-  if 48 <= n && n <= 57 then some (n - 48)
-  else if 65 <= n && n <= 70 then some (n - 65 + 10)
-  else if 97 <= n && n <= 102 then some (n - 97 + 10)
-  else none
-
-def hexBytes : List Char → Option (Array UInt8)
-  | [] => some #[]
-  | hi :: lo :: rest => do
-    let a ← hexNibble hi
-    let b ← hexNibble lo
-    let tail ← hexBytes rest
-    pure (#[UInt8.ofNat (16 * a + b)] ++ tail)
-  | _ => none
-
-def byteAt (data : Array UInt8) (offset : Nat) : Nat :=
-  (data[offset]?.getD 0).toNat
-
-def readLE (data : Array UInt8) (start count : Nat) : Nat :=
-  (List.range count).foldl (fun total index =>
-    total + byteAt data (start + index) * 256 ^ index) 0
 
 /-- A TLV record must fit fully inside the account. Unknown extensions remain unassessed. -/
 def readExtensions (data : Array UInt8) (offset fuel : Nat) : Option (List Nat) :=

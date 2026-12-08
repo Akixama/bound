@@ -6,13 +6,17 @@ import TradePanel from './TradePanel.jsx';
 import GoalView from './GoalView.jsx';
 import TokenAvatar from './TokenAvatar.jsx';
 import useDecision from './useDecision.js';
+import LaunchDesk from './LaunchDesk.jsx';
+import Proofs from './Proofs.jsx';
 import { age, change, liquidity, money, shortMint, validMint } from './format.js';
 
 const initialRules = { blockMint: true, blockFreeze: true, blockUnassessed: true, minLiquidity: 10000 };
 const sourceFiles = {
+  launch: { path: '/lean/Bound/Launch.lean', name: 'Launch.lean', caption: 'The launchpad model: Valid, Promises and the theorem bound' },
+  onchain: { path: '/onchain/BoundLaunch.lean', name: 'BoundLaunch.lean', caption: 'The on-chain program, compiled to sBPF by lean-svm' },
+  txcheck: { path: '/lean/Bound/TxCheck.lean', name: 'TxCheck.lean', caption: 'Reads the swap transaction Jupiter builds and checks it against the quote' },
+  curve: { path: '/lean/Bound/Curve.lean', name: 'Curve.lean', caption: 'Decodes pump.fun bonding curve accounts' },
   gate: { path: '/lean/Bound/Gate.lean', name: 'Gate.lean', caption: 'Authority policy and the three implications it proves' },
-  mint: { path: '/lean/Bound/Mint.lean', name: 'Mint.lean', caption: 'Raw SPL mint account decoding, including Token-2022 extension tags' },
-  trade: { path: '/lean/Bound/Trade.lean', name: 'Trade.lean', caption: 'Executable quote bounds and their proofs' },
   main: { path: '/lean/Main.lean', name: 'Main.lean', caption: 'The persistent Lean process the server talks to' }
 };
 const ease = [0.22, 1, 0.36, 1];
@@ -32,7 +36,8 @@ function Header({ status, onRules, onAbout, menuOpen, setMenuOpen }) {
       <Brand/>
       <nav className={menuOpen ? 'site-nav open' : 'site-nav'} aria-label="Main navigation">
         <a href="#live" onClick={close}>Feed</a>
-        <a href="#method" onClick={close}>Method</a>
+        <a href="#launch" onClick={close}>Launch</a>
+        <a href="#proofs" onClick={close}>Proofs</a>
         <a href="#source" onClick={close}>Lean source</a>
         <a href="#limits" onClick={close}>Limits</a>
       </nav>
@@ -139,7 +144,7 @@ function SourceCode({ file, text }) {
 }
 
 function LeanSource() {
-  const [active, setActive] = useState('gate');
+  const [active, setActive] = useState('launch');
   const [sources, setSources] = useState({});
   const [error, setError] = useState('');
   useEffect(() => {
@@ -150,12 +155,13 @@ function LeanSource() {
   const file = sourceFiles[active];
   const source = sources[active];
   const theorems = [
-    ['pass_implies_mint_allowed', 'A passing gate entails your mint authority rule'],
-    ['pass_implies_freeze_allowed', 'A passing gate entails your freeze authority rule'],
-    ['pass_implies_extensions_allowed', 'A passing gate entails your extension rule']
+    ['bound', 'A valid launch keeps every promise, whatever is traded in whatever order'],
+    ['tx_one_swap_matches_quote', 'An approved transaction holds one Jupiter swap with the quoted amounts'],
+    ['tx_outflow_bounded', 'An approved transaction moves no more SOL than you set'],
+    ['pass_implies_mint_allowed', 'A passing gate entails your mint authority rule']
   ];
   return <section className="content-section" id="source">
-    <SectionHead title="The Lean source" copy="The authority gate, trade limits and proofs that run before a wallet signs, served from the files Bound executes"
+    <SectionHead title="The Lean source" copy="The launchpad, the on-chain program and the checks that run before a wallet signs, served from the files Bound executes"
       action={<a className="text-link" href={file.path} target="_blank" rel="noopener">Raw {file.name} <ArrowUpRight size={16}/></a>}/>
     <motion.div className="source-layout" {...reveal}>
       <div className="panel editor">
@@ -169,11 +175,11 @@ function LeanSource() {
         {source ? <SourceCode file={file} text={source}/> : <div className="code-state">{error || 'Loading source'}</div>}
       </div>
       <aside className="proof-aside">
-        <h3>Proved in Gate.lean</h3>
+        <h3>Some of what is proved</h3>
         {theorems.map(([name, copy]) => <div className="proof-item" key={name}><code>{name}</code><p>{copy}</p></div>)}
         <div className="proof-boundary">
           <h3>Where the proof ends</h3>
-          <p>Lean does not verify the RPC provider, liquidity persistence or future price. Reported liquidity is a separate market data check.</p>
+          <p>Lean does not verify the RPC provider, Jupiter's program, liquidity persistence or future price. The launchpad proofs are about its model; LiteSVM tests that the program follows it.</p>
         </div>
       </aside>
     </motion.div>
@@ -213,7 +219,10 @@ function Reality() {
     ['Authority result', 'Evaluated by the running Lean process. A pass entails the three selected authority conditions.'],
     ['Market figures', 'Reported by DEX Screener. They are current observations, not guarantees.'],
     ['Coverage', 'Recent indexed profiles, plus direct inspection of any valid mint address.'],
-    ['Trading', 'A connected wallet can sign a Jupiter SOL-to-token buy after Lean approves a live quote. No sells or automated orders.']
+    ['Swap transaction', 'Lean reads the bytes of the transaction Jupiter builds: who signs, which programs run, how much SOL leaves. It does not execute the Jupiter program.'],
+    ['Bonding curves', 'For pump.fun tokens Lean reads the curve account itself. The curve proofs are about whole-number arithmetic, which the account follows.'],
+    ['Launchpad', 'Every promise is proven about the model in Launch.lean. The Lean program on chain is tested against that model in LiteSVM and is not deployed to mainnet.'],
+    ['Trading', 'A connected wallet can sign a Jupiter SOL-to-token buy after Lean approves a live quote and its transaction. No sells or automated orders.']
   ];
   return <section className="content-section" id="limits">
     <SectionHead title="What Bound checks, and what it does not" copy="The limits matter as much as the verdict"/>
@@ -321,7 +330,7 @@ function RulesModal({ open, rules, onSave, onClose }) {
 
 function AboutModal({ open, onClose }) {
   return <Modal open={open} onClose={onClose} label="About Bound">
-    <p className="modal-copy">Bound shows recent Solana token profiles, reads a mint account from mainnet and runs your authority rules through Lean 4. A connected wallet can then prepare and sign a guarded SOL-to-token buy.</p>
+    <p className="modal-copy">Bound is a Solana desk written mostly in Lean 4. It reads mint accounts, bonding curves and swap transactions from mainnet and checks them against your rules in Lean before a wallet signs. Its launchpad states every rule of a coin as a theorem, and its on-chain program is written in Lean too.</p>
     <a className="text-link" href="#source" onClick={onClose}>Read the Lean source <ArrowRight size={16}/></a>
   </Modal>;
 }
@@ -329,7 +338,7 @@ function AboutModal({ open, onClose }) {
 function Footer() {
   return <footer className="site-footer">
     <div className="footer-brand"><Brand/><p>Live Solana discovery with rules you can read</p></div>
-    <div><h3>Explore</h3><a href="#live">Feed</a><a href="#method">Method</a><a href="#source">Lean source</a><a href="#limits">Limits</a></div>
+    <div><h3>Explore</h3><a href="#live">Feed</a><a href="#launch">Launch</a><a href="#proofs">Proofs</a><a href="#method">Method</a><a href="#source">Lean source</a><a href="#limits">Limits</a></div>
     <div><h3>Sources</h3><a href="https://solana.com/docs" target="_blank" rel="noopener">Solana docs <ArrowUpRight size={14}/></a><a href="https://dexscreener.com/solana" target="_blank" rel="noopener">DEX Screener <ArrowUpRight size={14}/></a><a href="https://github.com/aeyakovenko/lean-svm" target="_blank" rel="noopener">lean-svm <ArrowUpRight size={14}/></a></div>
     <p className="footer-bottom">Bound runs on Solana mainnet. Nothing here is financial advice.</p>
   </footer>;
@@ -366,7 +375,9 @@ export default function App() {
     <main>
       <LandingHero tokens={feed} loading={loading} error={feedError} onInspect={setSelected} rules={rules} onRules={openRules}/>
       <LiveMarket tokens={feed} loading={loading} error={feedError} updatedAt={updatedAt} onRefresh={load} onInspect={setSelected}/>
+      <LaunchDesk/>
       <Method/>
+      <Proofs/>
       <LeanSource/>
       <VenueSummary tokens={feed}/>
       <Reality/>

@@ -383,3 +383,66 @@ code { font-family: var(--mono); }
 .goal-market.fail > span { color: var(--fail); }
 .goal-market > span small { display: block; color: var(--muted); font-size: 12px; line-height: 16px; }
 .row-num.quiet, .desk-liq.quiet { color: var(--muted); font-family: var(--sans); font-size: 13px; }
+
+/* Launch: a coin stated as a Lean goal */
+.launch-layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 16px; align-items: start; }
+.launch-form { display: grid; gap: 12px; padding: 20px; }
+.launch-form label { min-width: 0; color: var(--muted); font-size: 13px; }
+.launch-form > label > input, .launch-pair label > input { display: block; width: 100%; height: 40px; margin-top: 4px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--deep); outline: 0; color: var(--text); }
+.launch-form input:focus { border-color: rgba(143, 179, 255, 0.5); }
+.launch-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.launch-form .trade-note { margin: 0; }
+.launch-goal .goal-wait { display: flex; align-items: center; gap: 12px; min-height: 160px; color: var(--sub); }
+.launch-axioms { padding: 12px 0 4px; color: var(--sub); font-size: 13px; }
+.launch-preview { grid-template-columns: repeat(4, 1fr); margin-top: 16px; }
+.launch-preview dd { font-size: 15px; }
+.launch-cert { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; margin-top: 16px; }
+.cert-code { height: auto; max-height: 520px; }
+.launch-cert .proof-aside { max-height: 600px; overflow: auto; }
+.promise-area { color: var(--text); }
+.onchain-note { margin-top: 16px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.onchain-note h3 { font-size: 14px; font-weight: 500; }
+.onchain-note p { margin-top: 8px; max-width: 880px; color: var(--sub); font-size: 13px; line-height: 20px; }
+.onchain-note code, .section-head p code { color: var(--text); font-size: 12px; }
+
+/* Proof audit */
+.audit-stats { grid-template-columns: repeat(4, 1fr); margin-bottom: 16px; }
+.audit-list { padding: 0; overflow: hidden; }
+.audit-group + .audit-group { border-top: 1px solid var(--line); }
+.audit-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 56px; padding: 8px 20px; border: 0; background: none; text-align: left; }
+.audit-head:hover { background: var(--hover); }
+.audit-head strong { display: block; font-weight: 500; }
+.audit-head small { display: block; color: var(--muted); font-size: 13px; }
+.audit-rows { padding: 0 20px 12px; }
+.audit-row { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.audit-row code { color: var(--accent); font-size: 12px; overflow-wrap: anywhere; }
+.audit-axioms { color: var(--muted); font: 12px/16px var(--mono); white-space: nowrap; }
+
+/* Transaction and curve facts */
+.tx-facts { display: block !important; }
+.tx-facts dt { margin-bottom: 8px; }
+.tx-facts dd { display: grid; gap: 6px; text-align: left; font-family: var(--sans); }
+.tx-facts dd span { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; color: var(--sub); }
+.tx-facts dd span b { font-weight: 500; color: var(--text); }
+.tx-facts dd span.fail, .tx-facts dd span.fail b { color: var(--fail); }
+.trade-curve dd { max-width: 70%; font-family: var(--sans) !important; color: var(--sub); }
+.goal-curve { padding-top: 12px; border-top: 1px solid var(--line); margin-top: 12px; }
+.curve-bar { height: 6px; margin: 8px 0 12px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.curve-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.goal-curve dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.goal-curve dt { color: var(--muted); font-size: 12px; }
+.goal-curve dd { font: 13px/20px var(--mono); }
+
+@media (max-width: 1100px) {
+  .launch-layout, .launch-cert { grid-template-columns: 1fr; }
+}
+@media (max-width: 780px) {
+  .launch-preview, .audit-stats { grid-template-columns: 1fr 1fr; }
+  .goal-curve dl { grid-template-columns: 1fr 1fr; }
+  .audit-row { flex-direction: column; gap: 2px; }
+}
+.onchain-replay { color: var(--text) !important; font-family: var(--mono); font-size: 13px !important; }
+.onchain-stats { display: flex; flex-wrap: wrap; gap: 32px; margin-top: 16px; }
+.onchain-stats dt { color: var(--muted); font-size: 12px; }
+.onchain-stats dd { font: 13px/20px var(--mono); }
+.editor-file { padding: 0 4px; font: 13px/20px var(--mono); color: var(--text); }

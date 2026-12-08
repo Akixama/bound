@@ -1,0 +1,16 @@
+{
+  "soBytes": 12400,
+  "checks": 7,
+  "refusedLaunches": 4,
+  "steps": 121,
+  "buys": 71,
+  "sells": 14,
+  "claims": 8,
+  "refused": 28,
+  "graduatedRealSol": "6138845174",
+  "cuLaunch": 4581,
+  "cuBuyMax": 3115,
+  "cuSellMax": 1797,
+  "leanReplay": "Lean replayed 124 on-chain instructions (94 ran, 30 refused): every one matches Bound.Launch.step",
+  "checkedAt": "2026-12-08T19:25:11.766Z"
+}

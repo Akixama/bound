@@ -15,6 +15,24 @@ const tokenAmount = (raw, decimals) => {
 const fromBase64 = value => Uint8Array.from(atob(value), character => character.charCodeAt(0));
 const asBase64 = bytes => btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
 
+const sol = lamports => `${(Number(lamports) / 1e9).toLocaleString('en-US', { maximumFractionDigits: 9 })} SOL`;
+
+// What Lean read out of the transaction bytes Jupiter built, before the wallet sees them.
+function TxFacts({ tx }) {
+  const rows = [
+    ['Signer', tx.payerIsTaker && tx.onlyTakerSigns, 'Only your wallet signs and pays'],
+    ['Programs', tx.programsKnown, 'Compute budget, System, Token, ATA and Jupiter only'],
+    ['Swap', tx.jupiterSwaps === 1, `${tx.jupiterSwaps} Jupiter route, ${tx.slippageBps} bps slippage, ${tx.platformFeeBps} bps platform fee`],
+    ['SOL out', tx.systemOnlyWraps, `${sol(tx.wrapLamports)} wrapped, the amount you set`],
+    ['Token ops', tx.tokenOpsSafe && tx.ataOnlyCreates, 'Sync, close and create-account only'],
+    ['Priority fee', true, `${Number(tx.priorityLamports).toLocaleString('en-US')} lamports at most`]
+  ];
+  return <div className="tx-facts">
+    <dt>Transaction, read by Lean</dt>
+    <dd>{rows.map(([name, ok, copy]) => <span key={name} className={ok ? 'pass' : 'fail'}><b>{name}</b>{copy}</span>)}</dd>
+  </div>;
+}
+
 export default function TradePanel({ mint, rules, inspection }) {
   const [wallet, setWallet] = useState('');
   const [amount, setAmount] = useState('0.01');
@@ -88,6 +106,8 @@ export default function TradePanel({ mint, rules, inspection }) {
     <div><dt>Minimum output</dt><dd>{tokenAmount(data.quote.minimumOutput, data.token.decimals)} {data.token.symbol}</dd></div>
     <div><dt>Jupiter fee</dt><dd>{data.quote.feeBps} bps</dd></div>
     <div className="trade-verdict"><dt>Lean quote check</dt><dd className={data.approved ? 'pass' : 'fail'}><span className="turnstile">⊢</span> {data.approved ? 'Within your limits' : 'Blocked'}</dd></div>
+    {data.tx && <TxFacts tx={data.tx}/>}
+    {data.curve && <div className="trade-curve"><dt>Bonding curve</dt><dd>Lean allows up to {tokenAmount(data.curve.maxOut, data.token?.decimals ?? 6)} for this spend{data.curve.quoteWithinCurve ? ', and the quote is within it' : ', and the quote is above it'}</dd></div>}
   </dl>;
   return <section className="panel trade-panel" aria-label="Lean guarded buy">
     <div className="trade-head"><h3>Guarded buy</h3><span className="meta">SOL → {inspection?.facts?.pair?.symbol || 'token'}</span></div>

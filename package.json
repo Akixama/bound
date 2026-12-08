@@ -1,9 +1,10 @@
 {
   "name": "bound",
   "version": "1.0.0",
-  "description": "Bound is a Solana trading desk with Lean 4 mint decoding, verified trade limits, and wallet-approved Jupiter buys.",
+  "description": "Bound is a Solana desk and launchpad written mostly in Lean 4: mint, curve and transaction checks before a wallet signs, and a launchpad whose every rule is a theorem.",
   "main": "server.js",
   "scripts": {
+    "lean": "node scripts/build-lean.cjs",
     "build": "vite build && node scripts/publish.cjs",
     "start": "node server.js"
   },

@@ -1,5 +1,8 @@
 import Bound.Trade
 import Bound.Mint
+import Bound.TxCheck
+import Bound.Curve
+import Bound.Launch
 
 def flag (s : String) : Bool := s == "1"
 
@@ -53,6 +56,55 @@ def decision (args : List String) : IO String := do
       Bound.tradeAllowed ap facts limits quote
     else Bound.quoteWithinLimits ap facts limits quote
     pure s!"{approved},{Bound.authorityGate ap facts},{Bound.spendAllowed limits quote},{Bound.slippageAllowed limits quote},{Bound.feeAllowed limits quote},{Bound.liquidityAllowed limits quote},{quote.mintMatches},{quote.takerMatches},{quote.transactionPresent},{Bound.minimumOutput quote}"
+  | ["gate", blockMint, blockFreeze, blockUnassessed, mintActive, freezeActive, assessed,
+      liquidityUsd, minLiquidityUsd] =>
+    let p : Bound.AuthorityPolicy := {
+      blockMintAuthority := flag blockMint
+      blockFreezeAuthority := flag blockFreeze
+      blockUnassessedExtensions := flag blockUnassessed
+    }
+    let f : Bound.MintFacts := {
+      mintAuthorityActive := flag mintActive
+      freezeAuthorityActive := flag freezeActive
+      extensionsAssessed := flag assessed
+    }
+    let liquidity ← natural liquidityUsd
+    let minimum ← natural minLiquidityUsd
+    pure s!"{Bound.mintAllowed p f},{Bound.freezeAllowed p f},{Bound.extensionsAllowed p f},{Bound.authorityGate p f},{Bound.marketAllowed minimum liquidity},{Bound.inspectionPass p f minimum liquidity}"
+  | ["tx", messageHex, taker, spend, quotedOut, maxSlippage, maxFee, maxPriority] =>
+    match Bound.base58Decode32 taker with
+    | none => pure "invalid"
+    | some takerKey =>
+      let policy : Bound.TxPolicy := {
+        taker := takerKey
+        spend := ← natural spend
+        quotedOut := ← natural quotedOut
+        maxSlippageBps := ← natural maxSlippage
+        maxPlatformFeeBps := ← natural maxFee
+        maxPriorityLamports := ← natural maxPriority
+      }
+      match Bound.checkTransaction policy messageHex with
+      | none => pure "invalid"
+      | some (f, ok) =>
+        pure s!"{ok},{f.payerIsTaker},{f.onlyTakerSigns},{f.allProgramsKnown},{f.systemOnlyWraps},{f.tokenOnlySyncOrClose},{f.ataOnlyCreates},{f.jupiterCount},{f.wrapLamports},{f.inAmount},{f.quotedOut},{f.slippageBps},{f.platformFeeBps},{f.computeUnitLimit},{f.priorityLamports}"
+  | ["curve", accountHex, spend, solPriceMicroUsd, minLiquidityUsd, quotedOut] =>
+    match Bound.ofHex accountHex >>= Bound.decodePumpCurve with
+    | none => pure "invalid"
+    | some c =>
+      let v := Bound.curveVerdict c (← natural spend) (← natural solPriceMicroUsd)
+        (← natural minLiquidityUsd) (← natural quotedOut)
+      pure s!"{Bound.curveAllowed v},{c.complete},{c.virtualSol},{c.virtualTokens},{c.realSol},{c.realTokens},{Bound.curveProgressBps c},{v.liquidityUsd},{v.liquidityPass},{v.tradable},{v.maxOut},{v.quoteWithinCurve}"
+  | ["launch", vSol, vTok, supply, fee, grad, buyLamports] =>
+    let l : Bound.Launch.Launch := {
+      virtualSol := ← natural vSol, virtualTokens := ← natural vTok, curveSupply := ← natural supply,
+      feeBps := ← natural fee, graduationSol := ← natural grad }
+    let checks := Bound.Launch.validChecks l
+    let valid := decide l.Valid
+    let lamports ← natural buyLamports
+    let s0 := Bound.Launch.start l
+    let (_, firstOut) := Bound.Launch.quoteBuy l s0 lamports
+    let (s, buys) := if valid then Bound.Launch.fillToGraduation l lamports 100000 s0 0 else (s0, 0)
+    pure s!"{String.intercalate "," (checks.map toString)},{valid},{Bound.Launch.openPricePerMillion l},{firstOut},{buys},{s.sold},{s.vSol},{s.vTok},{s.realSol},{s.fees},{s.complete}"
   | [blockMint, blockFreeze, blockUnassessed, mintActive, freezeActive, assessed] =>
     let p : Bound.AuthorityPolicy := {
       blockMintAuthority := flag blockMint
