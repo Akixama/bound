@@ -4,24 +4,33 @@ BoundLaunch · a token launchpad for Solana, written in Lean 4 and compiled to s
 The numbers follow `Bound.Launch` (lean/Bound/Launch.lean), where every promise about them is a theorem.
 This file is the program; LiteSVM tests that it behaves like the model.
 
-A launch mints the whole supply once into the curve's token account and then revokes the mint authority.
+Two phases. On the curve, trades use virtual reserves until the real SOL reaches the graduation target.
+Then the curve locks until anyone sends `Migrate`: the real SOL becomes the pool's SOL reserve, the pool
+keeps the tokens that price it at the curve's last price, and every other token the program holds is burned.
+The pool is a constant-product pool with no withdraw instruction, so its liquidity is locked for good.
+
+A launch mints the whole supply (curve supply and pool reserve) once and then revokes the mint authority.
 The mint must have no freeze authority and no extensions. So every coin launched here passes Bound's own
 strictest authority rules, by construction.
 
 Instructions (tag = ix[0]):
   0 Launch    [creator S, curve W, pda, mint W, curveAta W, tokenProgram]
               bump u8 · virtualSol u64 · virtualTokens u64 · curveSupply u64 · feeBps u64 · graduationSol u64
+              · poolReserve u64
   1 Buy       [buyer S W, curve W, pda, mint, curveAta W, buyerAta W, tokenProgram, systemProgram]
               lamportsIn u64 · minTokensOut u64
   2 Sell      [seller S W, curve W, mint, sellerAta W, curveAta W, tokenProgram]
               tokensIn u64 · minLamportsOut u64
   3 Claim     [creator S W, curve W]
+  4 Migrate   [curve W, pda, mint W, curveAta W, tokenProgram]   (anyone may send it)
 
-Curve account (208 bytes, owned by this program):
-  [0] initialized  [1] bump  [2] decimals  [3] complete
+Curve account (224 bytes, owned by this program):
+  [0] initialized  [1] bump  [2] decimals  [3] complete  [4] migrated
   [8..40] mint  [40..72] creator
   72 vSol · 80 vTok · 88 realSol · 96 sold · 104 curveSupply · 112 feeBps · 120 graduationSol · 128 fees · 136 trades
   [144..176] curve token account  [176..208] pda (seeds: "bndl", curve, bump)
+  208 poolReserve · 216 burned
+After migration vSol and vTok are the pool's real reserves, and vSol = realSol.
 -/
 import LeanSVM
 
@@ -37,6 +46,7 @@ private abbrev cInit     : UInt64 := 0
 private abbrev cBump     : UInt64 := 1
 private abbrev cDec      : UInt64 := 2
 private abbrev cComplete : UInt64 := 3
+private abbrev cMigrated : UInt64 := 4
 private abbrev cMint     : UInt64 := 8
 private abbrev cCreator  : UInt64 := 40
 private abbrev cVSol     : UInt64 := 72
@@ -50,7 +60,9 @@ private abbrev cFees     : UInt64 := 128
 private abbrev cTrades   : UInt64 := 136
 private abbrev cAta      : UInt64 := 144
 private abbrev cPda      : UInt64 := 176
-private abbrev cSize     : UInt64 := 208
+private abbrev cPool     : UInt64 := 208
+private abbrev cBurned   : UInt64 := 216
+private abbrev cSize     : UInt64 := 224
 
 /-- The most a trade pays in fees, as in `Bound.Launch.maxFeeBps`. -/
 private abbrev maxFeeBps : UInt64 := 100
@@ -61,6 +73,7 @@ private abbrev errSlippage  : UInt64 := Err.custom 2
 private abbrev errSoldOut   : UInt64 := Err.custom 3
 private abbrev errMint      : UInt64 := Err.custom 4
 private abbrev errLaunch    : UInt64 := Err.custom 5
+private abbrev errMigrate   : UInt64 := Err.custom 6
 
 /-- SPL Token `SetAuthority(MintTokens, None)` on `mint`, signed by the curve's PDA. -/
 @[noinline] private def revokeMintAuthority (tokProg mint pdaAuth : AccountView) (curveKey : Ptr) (bump : UInt8) :
@@ -82,6 +95,33 @@ private abbrev errLaunch    : UInt64 := Err.custom 5
   let rc ← sysInvokeSignedC buf infos 2 signers 1
   SolanaM.require (rc == 0) rc
 
+/-- SPL Token `Burn(amount)` from the curve's token account, signed by the curve's PDA. -/
+@[noinline] private def burnSigned (tokProg curveAta mint pdaAuth : AccountView) (amount : UInt64) (curveKey : Ptr)
+    (bump : UInt8) : SolanaM Unit := do
+  let buf ← stackAlloc 344
+  let metas := buf + 40
+  let infos := buf + 88
+  let data  := buf + 256
+  let sbuf  := buf + 272
+  storeU8  data 0 8 -- Burn
+  storeU64 data 1 amount
+  writeMeta metas        curveAta 1 0
+  writeMeta (metas + 16) mint     1 0
+  writeMeta (metas + 32) pdaAuth  0 1
+  writeAccountInfo infos         curveAta
+  writeAccountInfo (infos + 56)  mint
+  writeAccountInfo (infos + 112) pdaAuth
+  writeInstruction buf (AccountView.keyPtr tokProg) metas 3 data 9
+  let signers ← writePdaSigner3 sbuf tagBndl curveKey bump
+  let rc ← sysInvokeSignedC buf infos 3 signers 1
+  SolanaM.require (rc == 0) rc
+
+/-- Trading is open: on the curve before graduation, or in the pool after migration. -/
+@[inline] private def requireOpen (curve : AccountView) : SolanaM Unit := do
+  let complete ← AccountView.readDataU8 curve cComplete
+  let migrated ← AccountView.readDataU8 curve cMigrated
+  SolanaM.require (complete == 0 || migrated == 1) errGraduated
+
 /-- The curve account is this program's, the right size and launched. -/
 @[inline] private def requireCurve (curve : AccountView) (progId : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isWritable curve) Err.invalidAccountData
@@ -90,7 +130,7 @@ private abbrev errLaunch    : UInt64 := Err.custom 5
   SolanaM.require ((← AccountView.readDataU8 curve cInit) == 1) Err.uninitializedAccount
 
 @[noinline] private def handleLaunch (a0 : AccountView) (progId ixPtr : Ptr) (ixLen : UInt64) : SolanaM Unit := do
-  SolanaM.require (ixLen >= 42) Err.invalidInstructionData
+  SolanaM.require (ixLen >= 50) Err.invalidInstructionData
   let creator  := a0
   let curve    ← AccountView.nextCursor creator
   let pdaAuth  ← AccountView.nextCursor curve
@@ -111,9 +151,18 @@ private abbrev errLaunch    : UInt64 := Err.custom 5
   let supply ← loadU64 ixPtr 18
   let feeBps ← loadU64 ixPtr 26
   let grad   ← loadU64 ixPtr 34
-  -- `Bound.Launch.Launch.Valid`, on u64
+  let pool   ← loadU64 ixPtr 42
+  -- `Bound.Launch.Launch.Valid`, condition by condition, on u64 (decimals are checked with the mint below)
   SolanaM.require (vSol > 0 && supply > 0 && supply < vTok && feeBps <= maxFeeBps && grad > 0) errLaunch
   let _ ← checkedAdd64 vSol grad
+  -- the curve can reach its target: grad * (vTok - supply) ≤ vSol * supply
+  let need ← mulDiv64Ceil grad (vTok - supply) supply
+  SolanaM.require (need <= vSol) errLaunch
+  -- the pool can open: vTok ≤ supply + pool, and vSol ≤ grad * (vTok - supply - 1)
+  let total ← checkedAdd64 supply pool
+  SolanaM.require (vTok <= total && vTok - supply > 1) errLaunch
+  let least ← mulDiv64Ceil vSol 1 (vTok - supply - 1)
+  SolanaM.require (least <= grad) errLaunch
 
   -- The PDA is the curve's: ["bndl", curve, bump]
   let pdaBuf ← stackAlloc 104
@@ -131,6 +180,7 @@ private abbrev errLaunch    : UInt64 := Err.custom 5
   SolanaM.require ((← AccountView.readDataU64 mint 36) == 0) errMint
   SolanaM.require ((← AccountView.readDataU32 mint 46) == 0) errMint
   let dec ← AccountView.readDataU8 mint 44
+  SolanaM.require (dec <= 9) errLaunch
 
   -- The curve's token account: this mint, held by the PDA
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr curveAta) (AccountView.keyPtr tokProg)) Err.illegalOwner
@@ -151,9 +201,10 @@ private abbrev errLaunch    : UInt64 := Err.custom 5
   AccountView.writeDataU64 curve cSupply supply
   AccountView.writeDataU64 curve cFeeBps feeBps
   AccountView.writeDataU64 curve cGradSol grad
+  AccountView.writeDataU64 curve cPool pool
 
   -- Mint the whole supply once, then nobody can mint again
-  tokenMintToSigned tokProg mint curveAta pdaAuth supply tagBndl (AccountView.keyPtr curve) bump
+  tokenMintToSigned tokProg mint curveAta pdaAuth total tagBndl (AccountView.keyPtr curve) bump
   revokeMintAuthority tokProg mint pdaAuth (AccountView.keyPtr curve) bump
 
 @[noinline] private def handleBuy (a0 : AccountView) (progId ixPtr : Ptr) (ixLen : UInt64) : SolanaM Unit := do
@@ -175,7 +226,7 @@ private abbrev errLaunch    : UInt64 := Err.custom 5
   SolanaM.require (← pubkeyEq (AccountView.dataPtr curve + cAta) (AccountView.keyPtr curveAta)) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.dataPtr curve + cPda) (AccountView.keyPtr pdaAuth)) Err.invalidAccountData
   SolanaM.require (!(← pubkeyEq (AccountView.keyPtr buyer) (AccountView.keyPtr curve))) Err.invalidArgument
-  SolanaM.require ((← AccountView.readDataU8 curve cComplete) == 0) errGraduated
+  requireOpen curve
 
   let lamportsIn ← loadU64 ixPtr 1
   let minOut     ← loadU64 ixPtr 9
@@ -197,8 +248,10 @@ private abbrev errLaunch    : UInt64 := Err.custom 5
   let newVSol ← checkedAdd64 vSol net
   let out ← mulDiv64 net vTok newVSol
   SolanaM.require (out > 0 && out >= minOut) errSlippage
+  SolanaM.require (out < vTok) errSoldOut
   let newSold ← checkedAdd64 sold out
-  SolanaM.require (newSold <= supply) errSoldOut
+  let migrated ← AccountView.readDataU8 curve cMigrated
+  SolanaM.require (migrated == 1 || newSold <= supply) errSoldOut
   let newRSol ← checkedAdd64 rSol net
   let newFees ← checkedAdd64 fees fee
 
@@ -232,7 +285,7 @@ private abbrev errLaunch    : UInt64 := Err.custom 5
   SolanaM.require (← pubkeyEq (AccountView.dataPtr curve + cMint) (AccountView.keyPtr mint)) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.dataPtr curve + cAta) (AccountView.keyPtr curveAta)) Err.invalidAccountData
   SolanaM.require (!(← pubkeyEq (AccountView.keyPtr seller) (AccountView.keyPtr curve))) Err.invalidArgument
-  SolanaM.require ((← AccountView.readDataU8 curve cComplete) == 0) errGraduated
+  requireOpen curve
 
   let tokensIn ← loadU64 ixPtr 1
   let minOut   ← loadU64 ixPtr 9
@@ -250,7 +303,7 @@ private abbrev errLaunch    : UInt64 := Err.custom 5
   SolanaM.require (tokensIn <= sold) Err.insufficientFunds
   let newVTok ← checkedAdd64 vTok tokensIn
   let gross ← mulDiv64 tokensIn vSol newVTok
-  SolanaM.require (gross <= rSol) Err.insufficientFunds
+  SolanaM.require (gross <= rSol && gross < vSol) Err.insufficientFunds
   let fee ← mulDiv64 gross feeBps 10000
   let net := gross - fee
   SolanaM.require (net > 0 && net >= minOut) errSlippage
@@ -291,6 +344,43 @@ private abbrev errLaunch    : UInt64 := Err.custom 5
   AccountView.setLamports creator newCreatorLam
   AccountView.writeDataU64 curve cFees 0
 
+@[noinline] private def handleMigrate (a0 : AccountView) (progId : Ptr) : SolanaM Unit := do
+  let curve    := a0
+  let pdaAuth  ← AccountView.nextCursor curve
+  let mint     ← AccountView.nextCursor pdaAuth
+  let curveAta ← AccountView.nextCursor mint
+  let tokProg  ← AccountView.nextCursor curveAta
+  requireCurve curve progId
+  checkTokenProg tokProg
+  SolanaM.require (← pubkeyEq (AccountView.dataPtr curve + cMint) (AccountView.keyPtr mint)) Err.invalidAccountData
+  SolanaM.require (← pubkeyEq (AccountView.dataPtr curve + cAta) (AccountView.keyPtr curveAta)) Err.invalidAccountData
+  SolanaM.require (← pubkeyEq (AccountView.dataPtr curve + cPda) (AccountView.keyPtr pdaAuth)) Err.invalidAccountData
+
+  let vSol   ← AccountView.readDataU64 curve cVSol
+  let vTok   ← AccountView.readDataU64 curve cVTok
+  let rSol   ← AccountView.readDataU64 curve cRSol
+  let sold   ← AccountView.readDataU64 curve cSold
+  let supply ← AccountView.readDataU64 curve cSupply
+  let pool   ← AccountView.readDataU64 curve cPool
+  let burned ← AccountView.readDataU64 curve cBurned
+
+  -- `Bound.Launch.step .migrate`: held is what the curve's state says it holds, so donated tokens change nothing
+  SolanaM.require ((← AccountView.readDataU8 curve cComplete) == 1) errMigrate
+  SolanaM.require ((← AccountView.readDataU8 curve cMigrated) == 0) errMigrate
+  let held := supply + pool - sold - burned
+  let tokens ← mulDiv64 rSol vTok vSol
+  SolanaM.require (tokens > 0 && tokens <= held && rSol > 0) errMigrate
+
+  let extra := held - tokens
+  if extra > 0 then
+    let bump ← AccountView.readDataU8 curve cBump
+    burnSigned tokProg curveAta mint pdaAuth extra (AccountView.keyPtr curve) bump
+
+  AccountView.writeDataU64 curve cVSol rSol
+  AccountView.writeDataU64 curve cVTok tokens
+  AccountView.writeDataU64 curve cBurned (burned + extra)
+  AccountView.writeDataU8  curve cMigrated 1
+
 def entrypoint (input : Ptr) : SolanaM Unit := do
   let (n, a0, ix, progId) ← Input.parseIxOnly input
   SolanaM.require (ix.len >= 1) Err.invalidInstructionData
@@ -307,6 +397,9 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
   else if op == 3 then
     SolanaM.require (n >= 2) Err.notEnoughAccountKeys
     handleClaim a0 progId
+  else if op == 4 then
+    SolanaM.require (n >= 5) Err.notEnoughAccountKeys
+    handleMigrate a0 progId
   else
     SolanaM.fail Err.invalidInstructionData
 

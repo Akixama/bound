@@ -17,20 +17,23 @@ def parseAction (s : String) : Option Action :=
   | ["buy", x, y] => do pure (.buy (← x.toNat?) (← y.toNat?))
   | ["sell", x, y] => do pure (.sell (← x.toNat?) (← y.toNat?))
   | ["claim"] => some .claim
+  | ["migrate"] => some .migrate
   | _ => none
 
 def parseState : List Nat → Option State
-  | [a, b, c, d, e, f, g] =>
-    some { vSol := a, vTok := b, realSol := c, sold := d, fees := e, vault := f, complete := g == 1 }
+  | [a, b, c, d, e, f, g, h, i, j] =>
+    some { vSol := a, vTok := b, realSol := c, sold := d, held := e, burned := f, fees := g, vault := h,
+           complete := i == 1, migrated := j == 1 }
   | _ => none
 
 def main (args : List String) : IO UInt32 := do
   let path := args.headD "build/trace.txt"
   let lines := ((← IO.FS.readFile path).splitOn "\n").filter (·.trimAscii.toString != "")
   let some header := lines.head? | IO.eprintln "empty trace"; return 1
-  let [vSol, vTok, supply, fee, grad] := nats header
+  let [vSol, vTok, supply, pool, fee, grad] := nats header
     | IO.eprintln s!"bad launch line: {header}"; return 1
-  let l : Launch := { virtualSol := vSol, virtualTokens := vTok, curveSupply := supply, feeBps := fee, graduationSol := grad }
+  let l : Launch := { virtualSol := vSol, virtualTokens := vTok, curveSupply := supply, poolReserve := pool,
+                      feeBps := fee, graduationSol := grad }
   unless decide l.Valid do
     IO.eprintln "the launch in the trace is not valid"
     return 1
@@ -38,6 +41,7 @@ def main (args : List String) : IO UInt32 := do
   let mut n := 0
   let mut ok := 0
   let mut refused := 0
+  let mut pool := 0
   for line in lines.tail do
     n := n + 1
     let [act, res, st] := line.splitOn " | "
@@ -53,5 +57,6 @@ def main (args : List String) : IO UInt32 := do
       IO.eprintln s!"line {n}: after `{act}` the model has {repr s}, the chain has {repr chain}"
       return 1
     if onChainOk then ok := ok + 1 else refused := refused + 1
-  IO.println s!"Lean replayed {n} on-chain instructions ({ok} ran, {refused} refused): every one matches Bound.Launch.step"
+    if s.migrated then pool := pool + 1
+  IO.println s!"Lean replayed {n} on-chain instructions ({ok} ran, {refused} refused, {pool} after migration): every one matches Bound.Launch.step"
   return 0

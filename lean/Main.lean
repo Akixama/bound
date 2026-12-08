@@ -94,17 +94,18 @@ def decision (args : List String) : IO String := do
       let v := Bound.curveVerdict c (← natural spend) (← natural solPriceMicroUsd)
         (← natural minLiquidityUsd) (← natural quotedOut)
       pure s!"{Bound.curveAllowed v},{c.complete},{c.virtualSol},{c.virtualTokens},{c.realSol},{c.realTokens},{Bound.curveProgressBps c},{v.liquidityUsd},{v.liquidityPass},{v.tradable},{v.maxOut},{v.quoteWithinCurve}"
-  | ["launch", vSol, vTok, supply, fee, grad, buyLamports] =>
+  | ["launch", vSol, vTok, supply, pool, fee, grad, buyLamports] =>
     let l : Bound.Launch.Launch := {
       virtualSol := ← natural vSol, virtualTokens := ← natural vTok, curveSupply := ← natural supply,
-      feeBps := ← natural fee, graduationSol := ← natural grad }
+      poolReserve := ← natural pool, feeBps := ← natural fee, graduationSol := ← natural grad }
     let checks := Bound.Launch.validChecks l
     let valid := decide l.Valid
     let lamports ← natural buyLamports
     let s0 := Bound.Launch.start l
     let (_, firstOut) := Bound.Launch.quoteBuy l s0 lamports
     let (s, buys) := if valid then Bound.Launch.fillToGraduation l lamports 100000 s0 0 else (s0, 0)
-    pure s!"{String.intercalate "," (checks.map toString)},{valid},{Bound.Launch.openPricePerMillion l},{firstOut},{buys},{s.sold},{s.vSol},{s.vTok},{s.realSol},{s.fees},{s.complete}"
+    let p := if valid then (Bound.Launch.fillAndMigrate l lamports).1 else s0
+    pure s!"{String.intercalate "," (checks.map toString)},{valid},{Bound.Launch.openPricePerMillion l},{firstOut},{buys},{s.sold},{s.vSol},{s.vTok},{s.realSol},{s.fees},{s.complete},{p.migrated},{p.vSol},{p.vTok},{p.burned},{Bound.Launch.pricePerMillion s},{Bound.Launch.pricePerMillion p}"
   | [blockMint, blockFreeze, blockUnassessed, mintActive, freezeActive, assessed] =>
     let p : Bound.AuthorityPolicy := {
       blockMintAuthority := flag blockMint

@@ -25,10 +25,13 @@ const conditions = [
   ['feeCap', 'Fee at most 1%', 'l.feeBps ≤ maxFeeBps'],
   ['graduationSol', 'Graduation target', '0 < l.graduationSol'],
   ['reserveFits', 'Reserve fits a u64', 'l.virtualSol + l.graduationSol ≤ u64Max'],
-  ['graduationReachable', 'Graduation is reachable', 'target × (vTok − supply) ≤ vSol × supply']
+  ['graduationReachable', 'Graduation is reachable', 'target × (vTok − supply) ≤ vSol × supply'],
+  ['poolCovers', 'Reserve covers the pool', 'l.virtualTokens ≤ supply + poolReserve'],
+  ['totalFits', 'Total supply fits a u64', 'supply + poolReserve ≤ u64Max'],
+  ['poolOpens', 'The pool can always open', 'vSol ≤ target × (vTok − supply − 1)']
 ];
 
-const defaults = { name: 'Sample coin', ticker: 'SMPL', virtualSol: '30', virtualTokens: '1073', curveSupply: '793.1', feeBps: '100', graduationSol: '80', buySol: '0.5' };
+const defaults = { name: 'Sample coin', ticker: 'SMPL', virtualSol: '30', virtualTokens: '1073', curveSupply: '793.1', poolReserve: '279.9', feeBps: '100', graduationSol: '80', buySol: '0.5' };
 
 function Certificate({ text }) {
   return <div className="code-scroll cert-code" role="region" aria-label="Launch certificate" tabIndex="0">
@@ -59,7 +62,7 @@ export default function LaunchDesk() {
       const body = {
         name: form.name, ticker: form.ticker,
         virtualSol: scaled(form.virtualSol, 9), virtualTokens: scaled(form.virtualTokens, 12),
-        curveSupply: scaled(form.curveSupply, 12), feeBps: scaled(form.feeBps, 0),
+        curveSupply: scaled(form.curveSupply, 12), poolReserve: scaled(form.poolReserve, 12), feeBps: scaled(form.feeBps, 0),
         graduationSol: scaled(form.graduationSol, 9), buyLamports: scaled(form.buySol, 9)
       };
       const r = await fetch('/api/launch/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -84,13 +87,16 @@ export default function LaunchDesk() {
         </div>
         <label>Virtual SOL<span className="unit-input"><input inputMode="decimal" value={form.virtualSol} onChange={set('virtualSol')}/><span>SOL</span></span></label>
         <label>Virtual tokens<span className="unit-input"><input inputMode="decimal" value={form.virtualTokens} onChange={set('virtualTokens')}/><span>M</span></span></label>
-        <label>Supply on the curve<span className="unit-input"><input inputMode="decimal" value={form.curveSupply} onChange={set('curveSupply')}/><span>M</span></span></label>
+        <div className="launch-pair">
+          <label>Supply on the curve<span className="unit-input"><input inputMode="decimal" value={form.curveSupply} onChange={set('curveSupply')}/><span>M</span></span></label>
+          <label>Pool reserve<span className="unit-input"><input inputMode="decimal" value={form.poolReserve} onChange={set('poolReserve')}/><span>M</span></span></label>
+        </div>
         <div className="launch-pair">
           <label>Fee<span className="unit-input"><input inputMode="numeric" value={form.feeBps} onChange={set('feeBps')}/><span>bps</span></span></label>
           <label>Graduates at<span className="unit-input"><input inputMode="decimal" value={form.graduationSol} onChange={set('graduationSol')}/><span>SOL</span></span></label>
         </div>
         <label>Test buy size<span className="unit-input"><input inputMode="decimal" value={form.buySol} onChange={set('buySol')}/><span>SOL</span></span></label>
-        <p className="trade-note">Six decimals. The whole supply is minted once into the curve and the mint authority is revoked in the same instruction.</p>
+        <p className="trade-note">Six decimals. The curve supply and the pool reserve are minted once and the mint authority is revoked in the same instruction. At the target the curve locks until anyone migrates it into a pool with no withdraw.</p>
         <button className="button-primary wide" type="submit" disabled={busy}>{busy ? 'Lean is checking' : 'Check with Lean'} <ArrowRight size={16}/></button>
         {error && <p className="trade-error" role="alert">{error}</p>}
       </form>
@@ -108,7 +114,7 @@ export default function LaunchDesk() {
               <code><span className="turnstile">⊢</span> Promises launch</code>
               <strong>{result.certified ? 'Proven' : 'Not proven'}</strong>
             </div>
-            {result.certified && <p className="launch-axioms">Rests on {result.axioms.join(' and ')}, Lean's own axioms, and nothing else</p>}
+            {result.certified && <p className="launch-axioms">Rests on {result.axioms.length > 1 ? `${result.axioms.slice(0, -1).join(', ')} and ${result.axioms.at(-1)}` : result.axioms[0]}, Lean's own axioms, and nothing else</p>}
             {!result.valid && <p className="launch-axioms">Lean refuses to state a launch that breaks a rule, so no certificate is written</p>}
           </> : <div className="goal-wait">{busy ? <><span className="loading-ring"/>Lean is checking the launch</> : 'Check a launch to see its goal'}</div>}
         </div>
@@ -120,6 +126,12 @@ export default function LaunchDesk() {
       <div><dt>First {solOf(p.buyLamports)} SOL buy</dt><dd>{millionsOf(p.firstBuyTokens)} M</dd></div>
       <div><dt>Buys to fill, in Lean</dt><dd>{p.buys}</dd></div>
       <div><dt>{p.graduated ? 'Graduates at' : 'Stops at'}</dt><dd>{solOf(p.realSol)} SOL · {millionsOf(p.sold)} M sold</dd></div>
+      {p.migrated && <>
+        <div><dt>Pool opens with</dt><dd>{solOf(p.poolSol)} SOL</dd></div>
+        <div><dt>Against</dt><dd>{millionsOf(p.poolTokens)} M tokens</dd></div>
+        <div><dt>Burned at migration</dt><dd>{millionsOf(p.burned)} M</dd></div>
+        <div><dt>Pool price, per million</dt><dd>{(Number(p.poolPricePerMillion) / 1e3).toLocaleString('en-US', { maximumFractionDigits: 3 })} SOL{Number(p.poolPricePerMillion) >= Number(p.lastPricePerMillion) ? ', not below the curve' : ''}</dd></div>
+      </>}
     </motion.dl>}
     {result?.valid && p && !p.graduated && <p className="footnote">A {solOf(p.buyLamports)} SOL buy would go past the supply before the target, so Lean's run of equal buys stops short. A smaller final buy still graduates the curve.</p>}
 
@@ -138,12 +150,13 @@ export default function LaunchDesk() {
       <h3>The program behind it</h3>
       {onchain?.built
         ? <>
-          <p>BoundLaunch is written in Lean and compiled to a {onchain.soBytes.toLocaleString('en-US')} byte Solana program by lean-svm. In LiteSVM, against the real SPL Token program, it refused {onchain.refusedLaunches} launches that break a rule, then ran {onchain.buys} buys, {onchain.sells} sells and {onchain.claims} fee claims in random order until the curve graduated. Every trade after graduation was refused.</p>
+          <p>BoundLaunch is written in Lean and compiled to a {onchain.soBytes.toLocaleString('en-US')} byte Solana program by lean-svm. In LiteSVM, against the real SPL Token program, it refused {onchain.refusedLaunches} launches that break a rule, then ran {onchain.buys} buys, {onchain.sells} sells and {onchain.claims} fee claims in random order. The curve graduated and refused every trade until a stranger migrated it: {solOf(onchain.poolSol)} SOL and {millionsOf(onchain.poolTokens)} M tokens went into the pool, {millionsOf(onchain.burned)} M were burned, and {onchain.poolSteps} more random steps traded in the pool. A second migration was refused.</p>
           {onchain.leanReplay && <p className="onchain-replay"><span className="turnstile">⊢</span> {onchain.leanReplay.replace('Bound.Launch.step', '')}<code>Bound.Launch.step</code></p>}
           <dl className="onchain-stats">
             <div><dt>Launch</dt><dd>{onchain.cuLaunch.toLocaleString('en-US')} CU</dd></div>
             <div><dt>Buy</dt><dd>≤ {onchain.cuBuyMax.toLocaleString('en-US')} CU</dd></div>
             <div><dt>Sell</dt><dd>≤ {onchain.cuSellMax.toLocaleString('en-US')} CU</dd></div>
+            {onchain.cuMigrate && <div><dt>Migrate</dt><dd>{onchain.cuMigrate.toLocaleString('en-US')} CU</dd></div>}
             <div><dt>Mainnet</dt><dd>Not deployed</dd></div>
           </dl>
         </>

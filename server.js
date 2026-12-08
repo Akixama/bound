@@ -361,7 +361,7 @@ open Bound.Launch
 /-- ${l.name || 'Unnamed'}${l.ticker ? ` (${l.ticker})` : ''}: a launch on the Bound curve. -/
 def launch : Launch :=
   { virtualSol := ${l.virtualSol}, virtualTokens := ${l.virtualTokens}, curveSupply := ${l.curveSupply},
-    feeBps := ${l.feeBps}, graduationSol := ${l.graduationSol} }
+    poolReserve := ${l.poolReserve}, feeBps := ${l.feeBps}, graduationSol := ${l.graduationSol} }
 
 /-- Lean works out that the numbers are stated well. -/
 theorem stated : launch.Valid := by decide
@@ -389,22 +389,23 @@ function compileLean(source) {
     });
   });
 }
-const checkNames = ['decimals', 'virtualSol', 'curveSupply', 'supplyBelowVirtual', 'fitsU64', 'feeCap', 'graduationSol', 'reserveFits', 'graduationReachable'];
+const checkNames = ['decimals', 'virtualSol', 'curveSupply', 'supplyBelowVirtual', 'fitsU64', 'feeCap', 'graduationSol', 'reserveFits', 'graduationReachable', 'poolCovers', 'totalFits', 'poolOpens'];
 async function launchCheck(input) {
   const l = {
     name: launchLabel(input.name, 32), ticker: launchLabel(input.ticker, 10).toUpperCase(),
     virtualSol: launchNumber(input.virtualSol, 'Virtual SOL'), virtualTokens: launchNumber(input.virtualTokens, 'Virtual tokens'),
-    curveSupply: launchNumber(input.curveSupply, 'Supply'), feeBps: launchNumber(input.feeBps, 'Fee'),
+    curveSupply: launchNumber(input.curveSupply, 'Supply'), poolReserve: launchNumber(input.poolReserve, 'Pool reserve'), feeBps: launchNumber(input.feeBps, 'Fee'),
     graduationSol: launchNumber(input.graduationSol, 'Graduation SOL')
   };
   const buy = launchNumber(input.buyLamports ?? '500000000', 'Buy size');
   const key = `launch:${JSON.stringify(l)}:${buy}`;
   return cached(key, 10 * 60 * 1000, async () => {
-    const parts = (await runLean(['launch', l.virtualSol, l.virtualTokens, l.curveSupply, l.feeBps, l.graduationSol, buy])).split(',');
-    if (parts.length !== 19) throw new Error('Lean returned an unexpected launch result');
-    const checks = Object.fromEntries(checkNames.map((n, i) => [n, parts[i] === 'true']));
-    const valid = parts[9] === 'true';
-    const [openPricePerMillion, firstBuyTokens, buys, sold, vSol, vTok, realSol, fees] = parts.slice(10, 18);
+    const parts = (await runLean(['launch', l.virtualSol, l.virtualTokens, l.curveSupply, l.poolReserve, l.feeBps, l.graduationSol, buy])).split(',');
+    const n = checkNames.length;
+    if (parts.length !== n + 16) throw new Error('Lean returned an unexpected launch result');
+    const checks = Object.fromEntries(checkNames.map((name, i) => [name, parts[i] === 'true']));
+    const valid = parts[n] === 'true';
+    const [openPricePerMillion, firstBuyTokens, buys, sold, vSol, vTok, realSol, fees, graduated, migrated, poolSol, poolTokens, burned, lastPricePerMillion, poolPricePerMillion] = parts.slice(n + 1);
     const source = certificate(l);
     const compiled = valid ? await compileLean(source) : null;
     const axiomLine = compiled?.output.match(/'proven' depends on axioms: \[([^\]]*)\]/);
@@ -412,7 +413,10 @@ async function launchCheck(input) {
     const certified = Boolean(compiled && compiled.code === 0 && axiomLine && !axioms.includes('sorryAx') && !/error/.test(compiled.output));
     return {
       launch: l, checks, valid, certified, axioms, certificate: source, leanOutput: compiled?.output || '',
-      preview: { buyLamports: buy, openPricePerMillion, firstBuyTokens, buys: Number(buys), sold, vSol, vTok, realSol, fees, graduated: parts[18] === 'true' },
+      preview: {
+        buyLamports: buy, openPricePerMillion, firstBuyTokens, buys: Number(buys), sold, vSol, vTok, realSol, fees,
+        graduated: graduated === 'true', migrated: migrated === 'true', poolSol, poolTokens, burned, lastPricePerMillion, poolPricePerMillion
+      },
       lean: 'Lean 4.36.0'
     };
   });
