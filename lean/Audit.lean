@@ -11,7 +11,7 @@ import Lean
 open Lean
 
 def boundModules : Array Name :=
-  #[`Bound.Bytes, `Bound.Gate, `Bound.Mint, `Bound.Trade, `Bound.Tx, `Bound.TxCheck, `Bound.Curve, `Bound.Launch, `Bound.Crypto, `Bound.Launchpads, `Bound.Html]
+  #[`Bound.Bytes, `Bound.Gate, `Bound.Mint, `Bound.Trade, `Bound.Tx, `Bound.TxCheck, `Bound.Curve, `Bound.Launch, `Bound.Crypto, `Bound.Launchpads, `Bound.Html, `Bound.Perp]
 
 def leansOwn : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
@@ -61,10 +61,14 @@ def main : IO UInt32 := do
   for field in getStructureFields env `Bound.Launch.Promises do
     let doc := (← findDocString? env (`Bound.Launch.Promises ++ field)).getD ""
     promises := promises.push (Json.mkObj [("name", toJson field.toString), ("doc", toJson doc.trimAscii.toString)])
+  let mut perpPromises : Array Json := #[]
+  for field in getStructureFields env `Bound.Perp.Promises do
+    let doc := (← findDocString? env (`Bound.Perp.Promises ++ field)).getD ""
+    perpPromises := perpPromises.push (Json.mkObj [("name", toJson field.toString), ("doc", toJson doc.trimAscii.toString)])
   let out := Json.mkObj
     [("lean", toJson Lean.versionString), ("modules", toJson (boundModules.map Name.toString)),
      ("declarations", toJson declarations), ("theoremCount", toJson sorted.size),
      ("restingOnNoAxiom", toJson onNone), ("problems", Json.arr problems), ("ok", toJson problems.isEmpty),
-     ("promises", Json.arr promises), ("theorems", Json.arr sorted)]
+     ("promises", Json.arr promises), ("perpPromises", Json.arr perpPromises), ("theorems", Json.arr sorted)]
   IO.println out.compress
   return if problems.isEmpty then 0 else 1

@@ -1,5 +1,5 @@
 import Std.Http
-import Bound.Web.Pages
+import Bound.Web.Perps
 
 /-!
 # Bound's web server
@@ -112,6 +112,15 @@ def launchPage (rules : Rules) (q : List (String × String)) (path : String) : I
     launchSection shown result auditR.toOption (← onchainReport)
   return .page 200 (layout c "Bound · Launch check" main)
 
+def perpsPage (rules : Rules) (q : List (String × String)) (path : String) : IO Out := do
+  let d : PerpInput := {}
+  let get k dflt := (lookup q k).getD dflt
+  let input : PerpInput := { market := get "market" d.market, side := get "side" d.side, collateral := get "collateral" d.collateral, leverage := get "leverage" d.leverage, pool := get "pool" d.pool, maxLeverage := get "maxLeverage" d.maxLeverage, maintenanceBps := get "maintenanceBps" d.maintenanceBps, feeBps := get "feeBps" d.feeBps, maxProfit := get "maxProfit" d.maxProfit, maxConfBps := get "maxConfBps" d.maxConfBps, maxAgeSec := get "maxAgeSec" d.maxAgeSec }
+  let result ← attempt (perpCheck input)
+  let auditR ← attempt proofAudit
+  let c ← ctxOf rules path true
+  return .page 200 (layout c "Bound · Perps" (perpsMain result input auditR.toOption))
+
 def buyRequest (q : List (String × String)) (mint : String) (wallet : Option String) : Except String BuyRequest := do
   let get k dflt := (lookup q k).getD dflt
   let lamports ← parseScaled (get "amount" "0.01") 9
@@ -169,6 +178,7 @@ def route (method : Method) (target : String) (body cookie : String) : IO Out :=
   | .get, [] => home rules q target
   | .get, ["token", mint] => if validMint mint then tokenRoute rules mint q target else return .page 404 (layout (← ctxOf rules "/" true) "Not found · Bound" (tokenPage (← ctxOf rules "/" true) (esc mint) (.error "Enter a valid Solana mint address") {} none))
   | .get, ["launch"] => launchPage rules q target
+  | .get, ["perps"] => perpsPage rules q target
   | .post, ["rules"] => return saveRules (parseQuery body)
   | .post, ["api", "trade", "prepare"] => prepare rules (parseQuery body)
   | .post, ["api", "trade", "execute"] => execute (parseQuery body)
@@ -193,7 +203,8 @@ def main : IO Unit := do
   -- Warm what every home page shows: the proof audit and the sample launch's certificate.
   let _ ← IO.asTask (do
     auditState.set (some (← attempt proofAudit))
-    sampleLaunch.set (some (← attempt (launchCheck {}))))
+    sampleLaunch.set (some (← attempt (launchCheck {})))
+    let _ ← attempt (perpCheck {}))
   let addr : Std.Net.SocketAddress := .v4 ⟨Std.Net.IPv4Addr.ofParts 127 0 0 1, port.toUInt16⟩
   let server ← (Std.Http.Server.serve addr (Std.Http.Server.Handler.ofFn handle)).block
   IO.println s!"Bound listening on http://127.0.0.1:{port}"

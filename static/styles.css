@@ -543,3 +543,38 @@ a.button-primary, a.button-secondary, a.button-quiet { text-decoration: none; }
 .editor-tabs { overflow-y: hidden; scrollbar-width: none; }
 .modal-target:target { position: fixed; inset: 0; z-index: 40; }
 .pad-card dl { align-items: end; }
+
+/* Perps */
+.perp-feeds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pad-card.selected { border-color: var(--line-strong); background: var(--raised); }
+.perp-verdict { margin-top: 16px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--deep); }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { height: 32px; display: grid; place-items: center; border-radius: 6px; color: var(--sub); font-size: 13px; cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+.seg label:hover span { color: var(--text); }
+.seg input:checked + span { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.perp-params { border-top: 1px solid var(--line); padding-top: 12px; }
+.perp-params summary { color: var(--sub); font-size: 13px; cursor: pointer; }
+.perp-params summary:hover { color: var(--text); }
+.perp-params-body { display: grid; gap: 12px; margin-top: 12px; }
+.perp-position { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 16px; }
+.perp-metrics { grid-template-columns: 1fr 1fr; }
+.perp-row { display: grid; grid-template-columns: minmax(96px, 1fr) repeat(4, minmax(88px, 1fr)) 112px; align-items: center; gap: 16px; min-height: 44px; padding: 0 20px; border-bottom: 1px solid var(--line); color: var(--sub); }
+.perp-row:last-child { border-bottom: 0; }
+.perp-row.perp-head { min-height: 40px; color: var(--muted); font: 12px/16px var(--mono); }
+.perp-row.perp-head span:nth-child(n+2):nth-child(-n+5) { text-align: right; }
+.perp-row.marked { background: var(--raised); color: var(--text); }
+.perp-row .row-num { text-align: right; font-family: var(--mono); }
+.perp-row .pad-verdict { justify-self: start; }
+.perp-cert { grid-template-columns: minmax(0, 1fr) 400px; }
+.perp-editor { margin-top: 16px; }
+@media (max-width: 980px) {
+  .perp-position { grid-template-columns: 1fr; }
+  .perp-feeds, .perp-cert { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .perp-row { grid-template-columns: minmax(0, 1fr) 88px 88px; padding: 0 16px; }
+  .perp-row > span:nth-child(3), .perp-row > span:nth-child(4), .perp-row > span:nth-child(6) { display: none; }
+}

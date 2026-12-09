@@ -71,7 +71,7 @@ structure Ctx where
   path : String
 
 def navLinks : String :=
-  "<a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a><a href='/#proofs'>Proofs</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a>"
+  "<a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a><a href='/perps'>Perps</a><a href='/#proofs'>Proofs</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a>"
 
 def header (c : Ctx) : String :=
   let status := if c.live then "<span class='net-status live'><span class='net-dot'></span>Mainnet · live</span>"
@@ -102,7 +102,7 @@ def aboutModal : String :=
 
 def footer : String :=
   s!"<footer class='site-footer'><div class='footer-brand'>{brand}<p>Live Solana discovery with rules you can read</p></div>" ++
-  "<div><h3>Explore</h3><a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a><a href='/#proofs'>Proofs</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a></div>" ++
+  "<div><h3>Explore</h3><a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a><a href='/perps'>Perps</a><a href='/#proofs'>Proofs</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a></div>" ++
   s!"<div><h3>Sources</h3><a href='https://solana.com/docs' target='_blank' rel='noopener'>Solana docs {iArrowUp 14}</a><a href='https://dexscreener.com/solana' target='_blank' rel='noopener'>DEX Screener {iArrowUp 14}</a><a href='https://github.com/aeyakovenko/lean-svm' target='_blank' rel='noopener'>lean-svm {iArrowUp 14}</a></div>" ++
   "<p class='footer-bottom'>Bound runs on Solana mainnet. Nothing here is financial advice.</p></footer>"
 
@@ -122,7 +122,7 @@ def hyp (label expr fact : String) (required allowed : Bool) : String :=
   let state := if !required then "skip" else cls allowed
   let mark := if !required then iMinus else if allowed then iCheck else iX
   let aria := if !required then "Not required" else if allowed then "Allowed" else "Blocked"
-  s!"<div class='hyp {state}'><span class='hyp-label'><strong>{label}</strong><code>{expr}</code></span><span class='hyp-fact'>{fact}</span><span class='hyp-mark' aria-label='{aria}'>{mark}</span></div>"
+  s!"<div class='hyp {state}'><span class='hyp-label'><strong>{label}</strong><code>{esc expr}</code></span><span class='hyp-fact'>{fact}</span><span class='hyp-mark' aria-label='{aria}'>{mark}</span></div>"
 
 def curveState (r : CurveReading) : String :=
   if r.graduated then "Graduated" else if !r.quoteIsSol then "Not SOL" else if r.pricing == .unknown then "Unpriced" else "Trading"
@@ -297,10 +297,10 @@ def onchainNote (report : Option Json) : String :=
       "<div><dt>Mainnet</dt><dd>Not deployed</dd></div></dl>"
   s!"<div class='onchain-note'><h3>The program behind it</h3>{body}</div>"
 
-def promiseList (audit : Option Json) : String :=
+def promiseList (audit : Option Json) (key : String := "promises") : String :=
   match audit with
   | none => "<p class='proof-boundary'>Lean is still auditing the proofs.</p>"
-  | some a => String.join ((arr (a.getObjValD "promises")).toList.map fun p =>
+  | some a => String.join ((arr (a.getObjValD key)).toList.map fun p =>
       let doc := str p "doc"
       let (area, rest) := match doc.splitOn " · " with
         | a :: r => (a, " · ".intercalate r)
@@ -324,7 +324,7 @@ def launchSection (input : LaunchInput) (result : Except String LaunchResult) (a
     | .error e => s!"<div class='panel goal launch-goal'><div class='goal-head'><div class='goal-title'><strong>{if e.startsWith "Lean is still" then "Checking" else "Not checked"}</strong><span>l : Launch</span></div><span class='goal-engine'>Lean 4</span></div><div class='goal-body goal-wait'>{if e.startsWith "Lean is still" then esc e else "Fix the numbers to see the goal"}</div></div>"
     | .ok r =>
       let hyps := (conditions.zip r.checks).map fun (x : (String × String) × Bool) => let ((lbl, expr), ok) := x
-        s!"<div class='hyp {cls ok}'><span class='hyp-label'><strong>{lbl}</strong><code>{expr}</code></span><span class='hyp-fact'></span><span class='hyp-mark'>{if ok then iCheck else iX}</span></div>"
+        s!"<div class='hyp {cls ok}'><span class='hyp-label'><strong>{lbl}</strong><code>{esc expr}</code></span><span class='hyp-fact'></span><span class='hyp-mark'>{if ok then iCheck else iX}</span></div>"
       s!"<div class='panel goal launch-goal'><div class='goal-head'><div class='goal-title'><strong>{if r.certified then "Certified" else "Not valid"}</strong><span>l : Launch</span></div><span class='goal-engine'>Lean 4.36.0</span></div><div class='goal-body'>{String.join hyps}" ++
       s!"<div class='goal-target {cls r.certified}'><code><span class='turnstile'>⊢</span> Promises launch</code><strong>{if r.certified then "Proven" else "Not proven"}</strong></div>" ++
       (if r.certified then s!"<p class='launch-axioms'>Rests on {andList r.axioms}, Lean's own axioms, and nothing else</p>" else "") ++
@@ -353,6 +353,7 @@ def methodSection : String :=
 
 def moduleCopy : String → String
   | "Bound.Launch" => "The launchpad: every promise about a coin"
+  | "Bound.Perp" => "Perpetual markets: every promise to traders and LPs"
   | "Bound.Launchpads" => "Reading pump.fun, LaunchLab and Meteora DBC curves"
   | "Bound.Crypto" => "SHA-256, base64 and program addresses"
   | "Bound.Html" => "Escaping every page Bound serves"
@@ -387,6 +388,7 @@ def proofsSection (audit : Except String Json) : String :=
 /-- The files the source tabs show: what each is, and where it lives in the repository. -/
 def sourceFiles : List (String × String × String) :=
   [("lean/Bound/Launch.lean", "Launch.lean", "The launchpad model: Valid, Promises and the theorem bound"),
+   ("lean/Bound/Perp.lean", "Perp.lean", "Perpetual markets: Valid, Promises and the theorem bound"),
    ("onchain/BoundLaunch.lean", "BoundLaunch.lean", "The on-chain program, compiled to sBPF by lean-svm"),
    ("lean/Bound/Launchpads.lean", "Launchpads.lean", "Reads pump.fun, LaunchLab and Meteora DBC curves and judges them the same way"),
    ("lean/Bound/TxCheck.lean", "TxCheck.lean", "Reads the swap transaction Jupiter builds and checks it against the quote"),
@@ -433,6 +435,7 @@ def limitsSection : String :=
     ("Coverage", "Recent indexed profiles and boosts, plus direct inspection of any valid mint address."),
     ("Swap transaction", "Lean reads the bytes of the transaction Jupiter builds: who signs, which programs run, how much SOL leaves. It does not execute the Jupiter program."),
     ("Launchpad", "Every promise is proven about the model in Launch.lean. The Lean program on chain is tested against that model in LiteSVM and is not deployed to mainnet."),
+    ("Perps", "Every promise is proven about the model in Perp.lean, and the perps page runs that model at live Pyth prices. Positions are paper: there is no perp program on chain yet."),
     ("Trading", "A connected wallet can sign a Jupiter SOL-to-token buy after Lean approves a live quote and its transaction. No sells or automated orders.")]
   "<section class='content-section' id='limits'>" ++ sectionHead "What Bound checks, and what it does not" "The limits matter as much as the verdict" ++
   "<dl class='reality-list'>" ++ String.join (rows.map fun (n, c) => s!"<div class='reality-row'><dt>{n}</dt><dd>{c}</dd></div>") ++ "</dl></section>"
