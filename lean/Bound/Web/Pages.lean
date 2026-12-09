@@ -63,6 +63,11 @@ def codeLines (text : String) (label : String) (extra : String := "") : String :
 
 /-! ## The frame -/
 
+/-- The perps are hidden unless the server starts with `BOUND_PERPS=1`: no link, no page, no proofs or source shown. -/
+initialize perpsShown : Bool ← return (← IO.getEnv "BOUND_PERPS") == some "1"
+
+def perpsLink : String := if perpsShown then "<a href='/perps'>Perps</a>" else ""
+
 structure Ctx where
   rules : Rules
   live : Bool
@@ -71,7 +76,7 @@ structure Ctx where
   path : String
 
 def navLinks : String :=
-  "<a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a><a href='/perps'>Perps</a><a href='/#proofs'>Proofs</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a>"
+  "<a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a>" ++ perpsLink ++ "<a href='/#proofs'>Proofs</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a>"
 
 def header (c : Ctx) : String :=
   let status := if c.live then "<span class='net-status live'><span class='net-dot'></span>Mainnet · live</span>"
@@ -102,7 +107,7 @@ def aboutModal : String :=
 
 def footer : String :=
   s!"<footer class='site-footer'><div class='footer-brand'>{brand}<p>Live Solana discovery with rules you can read</p></div>" ++
-  "<div><h3>Explore</h3><a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a><a href='/perps'>Perps</a><a href='/#proofs'>Proofs</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a></div>" ++
+  "<div><h3>Explore</h3><a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a>" ++ perpsLink ++ "<a href='/#proofs'>Proofs</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a></div>" ++
   s!"<div><h3>Sources</h3><a href='https://solana.com/docs' target='_blank' rel='noopener'>Solana docs {iArrowUp 14}</a><a href='https://dexscreener.com/solana' target='_blank' rel='noopener'>DEX Screener {iArrowUp 14}</a><a href='https://github.com/aeyakovenko/lean-svm' target='_blank' rel='noopener'>lean-svm {iArrowUp 14}</a></div>" ++
   "<p class='footer-bottom'>Bound runs on Solana mainnet. Nothing here is financial advice.</p></footer>"
 
@@ -371,12 +376,12 @@ def proofsSection (audit : Except String Json) : String :=
   let body := match audit with
     | .error e => s!"<div class='panel table-state{if e.startsWith "Lean is still" then "" else " error"}'>{esc e}</div>"
     | .ok a =>
-      let theorems := arr (a.getObjValD "theorems")
+      let theorems := (arr (a.getObjValD "theorems")).filter fun t => perpsShown || str t "module" != "Bound.Perp"
       let modules := theorems.foldl (fun acc t => let m := str t "module"; if acc.contains m then acc else acc.push m) #[]
       let groups := (modules.map fun m => (m, theorems.filter (str · "module" == m))).qsort (fun a b => a.2.size > b.2.size)
       let ok := (a.getObjValAs? Bool "ok").toOption.getD false
       let n (k : String) := (natOf (a.getObjValD k)).getD 0
-      s!"<dl class='metric-grid audit-stats'><div><dt>Theorems</dt><dd>{n "theoremCount"}</dd></div><div><dt>Declarations read</dt><dd>{n "declarations"}</dd></div><div><dt>Unfinished</dt><dd>{(arr (a.getObjValD "problems")).size}</dd></div><div><dt>Axioms used</dt><dd class='{if ok then "up" else "down"}'>{if ok then "Lean's own only" else "Problems found"}</dd></div></dl>" ++
+      s!"<dl class='metric-grid audit-stats'><div><dt>Theorems</dt><dd>{theorems.size}</dd></div><div><dt>Declarations read</dt><dd>{n "declarations"}</dd></div><div><dt>Unfinished</dt><dd>{(arr (a.getObjValD "problems")).size}</dd></div><div><dt>Axioms used</dt><dd class='{if ok then "up" else "down"}'>{if ok then "Lean's own only" else "Problems found"}</dd></div></dl>" ++
       "<div class='panel audit-list'>" ++ String.join (groups.toList.mapIdx fun i (m, ts) =>
         let rows := ts.toList.map fun t =>
           let axs := (arr (t.getObjValD "axioms")).toList.filterMap (·.getStr?.toOption)
@@ -386,7 +391,7 @@ def proofsSection (audit : Except String Json) : String :=
   "<section class='content-section' id='proofs'>" ++ head ++ body ++ "</section>"
 
 /-- The files the source tabs show: what each is, and where it lives in the repository. -/
-def sourceFiles : List (String × String × String) :=
+def allSourceFiles : List (String × String × String) :=
   [("lean/Bound/Launch.lean", "Launch.lean", "The launchpad model: Valid, Promises and the theorem bound"),
    ("lean/Bound/Perp.lean", "Perp.lean", "Perpetual markets: Valid, Promises and the theorem bound"),
    ("onchain/BoundPerp.lean", "BoundPerp.lean", "The perp market on chain, compiled to sBPF by lean-svm"),
@@ -400,6 +405,13 @@ def sourceFiles : List (String × String × String) :=
    ("lean/Bound/Gate.lean", "Gate.lean", "Authority policy and the three implications it proves"),
    ("lean/Bound/Web/Desk.lean", "Desk.lean", "What every page needs, read from the chain and decided in Lean"),
    ("lean/Serve.lean", "Serve.lean", "The web server: routes, cookies and static files")]
+
+/-- The perp files, shown only with the perps. -/
+def perpFiles : List String :=
+  ["lean/Bound/Perp.lean", "onchain/BoundPerp.lean", "lean/Bound/Web/Devnet.lean", "lean/Deploy.lean"]
+
+def sourceFiles : List (String × String × String) :=
+  allSourceFiles.filter fun (p, _, _) => perpsShown || !perpFiles.contains p
 
 def sourceSection (texts : List String) : String :=
   let files := sourceFiles.zip texts
@@ -432,6 +444,7 @@ def venuesSection (pairs : Array Pair) : String :=
   (if rows.isEmpty then "<div class='table-state'>Waiting for the feed</div>" else String.join rows) ++ "</div></section>"
 
 def limitsSection : String :=
+  let perpRow := [("Perps", "Every promise is proven about the model in Perp.lean, and the perps page runs that model at live Pyth prices. Positions are paper: BoundPerp, the on-chain program, is tested against the model in LiteSVM and not deployed.")]
   let rows := [("Mint facts", "Read from a confirmed Solana account at inspection time."),
     ("Authority result", "Decided in Lean. A pass entails the three selected authority conditions."),
     ("Launchpad curves", "Lean reads pump.fun, Raydium LaunchLab and Meteora DBC curve accounts itself and judges them with one verdict. It prices constant-product curves exactly and bounds the rest by their spot price; linear LaunchLab curves are refused."),
@@ -439,10 +452,9 @@ def limitsSection : String :=
     ("Coverage", "Recent indexed profiles and boosts, plus direct inspection of any valid mint address."),
     ("Swap transaction", "Lean reads the bytes of the transaction Jupiter builds: who signs, which programs run, how much SOL leaves. It does not execute the Jupiter program."),
     ("Launchpad", "Every promise is proven about the model in Launch.lean. The Lean program on chain is tested against that model in LiteSVM and is not deployed to mainnet."),
-    ("Perps", "Every promise is proven about the model in Perp.lean, and the perps page runs that model at live Pyth prices. Positions are paper: BoundPerp, the on-chain program, is tested against the model in LiteSVM and not deployed."),
     ("Trading", "A connected wallet can sign a Jupiter SOL-to-token buy after Lean approves a live quote and its transaction. No sells or automated orders.")]
   "<section class='content-section' id='limits'>" ++ sectionHead "What Bound checks, and what it does not" "The limits matter as much as the verdict" ++
-  "<dl class='reality-list'>" ++ String.join (rows.map fun (n, c) => s!"<div class='reality-row'><dt>{n}</dt><dd>{c}</dd></div>") ++ "</dl></section>"
+  "<dl class='reality-list'>" ++ String.join ((rows ++ if perpsShown then perpRow else []).map fun (n, c) => s!"<div class='reality-row'><dt>{n}</dt><dd>{c}</dd></div>") ++ "</dl></section>"
 
 /-! ## The token page and the guarded buy -/
 

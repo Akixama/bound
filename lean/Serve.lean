@@ -195,13 +195,13 @@ def route (method : Method) (target : String) (body cookie : String) : IO Out :=
   | .get, [] => home rules q target
   | .get, ["token", mint] => if validMint mint then tokenRoute rules mint q target else return .page 404 (layout (← ctxOf rules "/" true) "Not found · Bound" (tokenPage (← ctxOf rules "/" true) (esc mint) (.error "Enter a valid Solana mint address") {} none))
   | .get, ["launch"] => launchPage rules q target
-  | .get, ["perps"] => perpsPage rules q target
+  | .get, ["perps"] => if perpsShown then perpsPage rules q target else return .text 404 "Not found"
   | .post, ["rules"] => return saveRules (parseQuery body)
   | .post, ["api", "trade", "prepare"] => prepare rules (parseQuery body)
   | .post, ["api", "trade", "execute"] => execute (parseQuery body)
-  | .post, ["api", "perp", "wallet"] => perpWallet (parseQuery body)
-  | .post, ["api", "perp", "prepare"] => perpPrepare (parseQuery body)
-  | .post, ["api", "perp", "execute"] => perpExecute (parseQuery body)
+  | .post, ["api", "perp", "wallet"] => if perpsShown then perpWallet (parseQuery body) else return .text 404 "Not found"
+  | .post, ["api", "perp", "prepare"] => if perpsShown then perpPrepare (parseQuery body) else return .text 404 "Not found"
+  | .post, ["api", "perp", "execute"] => if perpsShown then perpExecute (parseQuery body) else return .text 404 "Not found"
   | .get, ["api", "health"] => return jsonOut [("ok", true), ("network", "solana-mainnet"), ("server", "Lean 4")]
   | .get, ["static", "styles.css"] => return .file "text/css; charset=utf-8" Style.css.toUTF8
   | .get, "static" :: rest => serveStatic ("/".intercalate rest)
@@ -225,7 +225,7 @@ def main : IO Unit := do
   let _ ← IO.asTask (do
     auditState.set (some (← attempt proofAudit))
     sampleLaunch.set (some (← attempt (launchCheck {})))
-    let _ ← attempt (perpCheck {}))
+    if perpsShown then let _ ← attempt (perpCheck {}))
   -- BOUND_HOST=0.0.0.0 listens on every interface, as a container needs; the default is this machine only.
   let host := ((← IO.getEnv "BOUND_HOST").getD "127.0.0.1").splitOn "." |>.map (·.toNat?.getD 0 |>.toUInt8)
   let part (i : Nat) : UInt8 := host.getD i 0
