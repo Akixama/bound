@@ -76,7 +76,7 @@ structure Ctx where
   path : String
 
 def navLinks : String :=
-  "<a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a>" ++ perpsLink ++ "<a href='/#proofs'>Proofs</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a>"
+  "<a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a>" ++ perpsLink ++ "<a href='/#proofs'>Proofs</a><a href='/#api'>API</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a>"
 
 def header (c : Ctx) : String :=
   let status := if c.live then "<span class='net-status live'><span class='net-dot'></span>Mainnet · live</span>"
@@ -107,7 +107,7 @@ def aboutModal : String :=
 
 def footer : String :=
   s!"<footer class='site-footer'><div class='footer-brand'>{brand}<p>Live Solana discovery with rules you can read</p></div>" ++
-  "<div><h3>Explore</h3><a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a>" ++ perpsLink ++ "<a href='/#proofs'>Proofs</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a></div>" ++
+  "<div><h3>Explore</h3><a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a>" ++ perpsLink ++ "<a href='/#proofs'>Proofs</a><a href='/#api'>API</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a></div>" ++
   s!"<div><h3>Sources</h3><a href='https://solana.com/docs' target='_blank' rel='noopener'>Solana docs {iArrowUp 14}</a><a href='https://dexscreener.com/solana' target='_blank' rel='noopener'>DEX Screener {iArrowUp 14}</a><a href='https://github.com/aeyakovenko/lean-svm' target='_blank' rel='noopener'>lean-svm {iArrowUp 14}</a></div>" ++
   "<p class='footer-bottom'>Bound runs on Solana mainnet. Nothing here is financial advice.</p></footer>"
 
@@ -395,6 +395,7 @@ def allSourceFiles : List (String × String × String) :=
   [("lean/Bound/Launch.lean", "Launch.lean", "The launchpad model: Valid, Promises and the theorem bound"),
    ("lean/Bound/Perp.lean", "Perp.lean", "Perpetual markets: Valid, Promises and the theorem bound"),
    ("onchain/BoundPerp.lean", "BoundPerp.lean", "The perp market on chain, compiled to sBPF by lean-svm"),
+   ("lean/Bound/Web/Api.lean", "Api.lean", "The public JSON API under /v1"),
    ("lean/Bound/Web/Devnet.lean", "Devnet.lean", "Reads BoundPerp on devnet, checks it against the model and compiles the transactions a wallet signs"),
    ("onchain/BoundLaunch.lean", "BoundLaunch.lean", "The on-chain program, compiled to sBPF by lean-svm"),
    ("lean/Bound/Launchpads.lean", "Launchpads.lean", "Reads pump.fun, LaunchLab and Meteora DBC curves and judges them the same way"),

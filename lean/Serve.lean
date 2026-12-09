@@ -1,6 +1,7 @@
 import Std.Http
 import Bound.Web.Devnet
 import Bound.Web.Style
+import Bound.Web.Api
 
 /-!
 # Bound's web server
@@ -22,11 +23,14 @@ inductive Out where
   | redirect (to : String) (cookie : String)
   | file (contentType : String) (bytes : ByteArray)
   | text (status : Nat) (body : String)
+  /-- JSON from the public API: any site may read it. -/
+  | api (status : Nat) (body : String)
 
 def respond : Out → ContextAsync (Response Body.Any)
   | .page s h => (statusOf s |>.header! "Cache-Control" "no-store").html h
   | .json s b => (statusOf s |>.header! "Cache-Control" "no-store").json b
   | .text s b => (statusOf s).text b
+  | .api s b => (statusOf s |>.header! "Access-Control-Allow-Origin" "*" |>.header! "Cache-Control" "public, max-age=15").json b
   | .redirect to cookie =>
     (Response.withStatus .seeOther |>.header! "Location" to |>.header! "Set-Cookie" cookie).text ""
   | .file ty bytes => (Response.ok |>.header! "Content-Type" ty |>.header! "Cache-Control" (if ty.startsWith "font/" then "max-age=86400" else "no-cache")).fromBytes bytes
@@ -97,7 +101,7 @@ def home (rules : Rules) (q : List (String × String)) (path : String) : IO Out 
   let main := desk c pairs feedError query selected decisionR ++
     feedSection c pairs age feedError (get "find") (if (get "sort").isEmpty then "recent" else get "sort") (get "all" == "1") ++
     launchpadsSection curvesR ++
-    launchSection {} launchR auditR.toOption report ++ methodSection ++ proofsSection auditR ++
+    launchSection {} launchR auditR.toOption report ++ methodSection ++ proofsSection auditR ++ apiSection ++
     sourceSection texts ++ venuesSection pairs ++ limitsSection
   return .page 200 (layout c "Bound · Lean checks the mint before your wallet signs" main)
 
@@ -184,6 +188,32 @@ def saveRules (form : List (String × String)) : Out :=
   let back := if back.startsWith "/" && !back.startsWith "//" && back.all (fun c => c != '\r' && c != '\n') then back else "/"
   .redirect back s!"{rulesCookie}={rules.encode}; Path=/; Max-Age=31536000; SameSite=Lax"
 
+def apiOut (r : Except String Json) (failure : Nat := 502) : Out := match r with
+  | .ok j => .api 200 j.compress
+  | .error e => .api failure (Json.mkObj [("error", e)]).compress
+
+/-- The public API under /v1: read-only, no key. -/
+def apiRoute (segments : List String) (q : List (String × String)) : IO Out := do
+  match segments with
+  | [] => return apiOut (.ok (apiIndex ((← auditState.get).bind (·.toOption))))
+  | ["token", mint] =>
+    unless validMint mint do return apiOut (.error "Not a valid Solana mint address") 400
+    let rules := apiRules q
+    return apiOut ((← attempt (decision rules mint)).map (decisionJson rules)) 400
+  | ["feed"] =>
+    return apiOut ((← attempt feed).map fun (pairs, age) => Json.mkObj [("ageMs", age), ("tokens", Json.arr (pairs.map pairJson))])
+  | ["launchpads"] =>
+    let rules := apiRules q
+    return apiOut (← attempt do
+      let (pairs, _) ← feed
+      let rows ← curveRows rules pairs
+      let row (r : CurveRow) : Json := Json.mkObj [("token", pairJson r.pair), ("curve", curveJson r.curve r.verdict), ("authorityPass", match r.gate with | some g => toJson g | none => Json.null), ("pass", r.pass)]
+      pure (Json.mkObj [("rules", rulesJson rules), ("curves", Json.arr (rows.map row))]))
+  | ["launch"] => return apiOut ((← attempt (launchCheck (apiLaunchInput q))).map launchJson) 400
+  | ["proofs"] => return apiOut ((stillChecking (← auditState.get) "auditing the proofs").map publicAudit)
+  | ["onchain"] => return apiOut ((← onchainReport).elim (.error "This build has no on-chain report") .ok) 404
+  | _ => return apiOut (.error "No such endpoint. GET /v1 lists them") 404
+
 def route (method : Method) (target : String) (body cookie : String) : IO Out := do
   let (path, query) := match target.splitOn "?" with
     | p :: rest => (p, "?".intercalate rest)
@@ -202,6 +232,7 @@ def route (method : Method) (target : String) (body cookie : String) : IO Out :=
   | .post, ["api", "perp", "wallet"] => if perpsShown then perpWallet (parseQuery body) else return .text 404 "Not found"
   | .post, ["api", "perp", "prepare"] => if perpsShown then perpPrepare (parseQuery body) else return .text 404 "Not found"
   | .post, ["api", "perp", "execute"] => if perpsShown then perpExecute (parseQuery body) else return .text 404 "Not found"
+  | .get, "v1" :: rest => apiRoute rest q
   | .get, ["api", "health"] => return jsonOut [("ok", true), ("network", "solana-mainnet"), ("server", "Lean 4")]
   | .get, ["static", "styles.css"] => return .file "text/css; charset=utf-8" Style.css.toUTF8
   | .get, "static" :: rest => serveStatic ("/".intercalate rest)

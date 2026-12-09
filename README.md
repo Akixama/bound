@@ -181,10 +181,31 @@ With a wallet connected, you can deposit into the pool, open a long or short, cl
 | `Web/Desk.lean` | Token facts, the verdict under your rules, every curve in the feed, guarded buys, the launch check |
 | `Perp.lean` | The perp market, its sixteen promises and Pyth's price accounts |
 | `Web/Pages.lean` | Every page, rendered as HTML |
+| `Web/Api.lean` | The public JSON API under `/v1` |
 | `Web/Perps.lean` | The perps page: oracles, the ticket and the market certificate |
 | `Serve.lean` | The server: routes, the rules cookie, static files |
 
 The server uses Lean's own `Std.Http`. The pages need no script: search, sorting, the source tabs, the proofs and the rules dialog are all links, forms and CSS, and your rules live in a cookie. The one script, `static/wallet.js`, finds a wallet through the Wallet Standard and has it sign the transaction Lean approved. The server keeps the approved transaction message for 30 seconds and rejects a signed transaction whose message differs. The wallet signs locally, and Bound never sees a private key.
+
+## API
+
+Read-only JSON under `/v1`, answered by the same Lean code as the pages. Every request is a GET, with no key and no account, and any site may call it.
+
+| Endpoint | Returns |
+| --- | --- |
+| `/v1` | The Lean version, the theorem count and every endpoint |
+| `/v1/token/:mint` | One mint: its authorities, its market and its launchpad curve, judged under your rules |
+| `/v1/feed` | The newest Solana tokens Bound watches |
+| `/v1/launchpads` | Every pump.fun, LaunchLab and Meteora curve in the feed, read and judged by Lean |
+| `/v1/launch` | A launch's numbers checked, with a certificate the Lean kernel checked for them |
+| `/v1/proofs` | Every theorem and the axioms it rests on |
+| `/v1/onchain` | The launch program's LiteSVM test report |
+
+`token` and `launchpads` take `blockMint`, `blockFreeze` and `blockUnassessed` (1 or 0) and `minLiquidity` in USD; the defaults are 1, 1, 1 and 10000. `launch` takes the same fields as the launch form. Lean checks one certificate at a time, so a second `launch` request during a check gets an error asking to retry.
+
+```
+curl http://127.0.0.1:4173/v1/token/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v?blockFreeze=0
+```
 
 ## Trust boundaries
 

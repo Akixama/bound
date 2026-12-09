@@ -474,23 +474,29 @@ structure LaunchResult where
   poolPrice : Nat
 
 initialize compiledRef : IO.Ref (Std.HashMap String (Bool × List String × String)) ← IO.mkRef {}
+/-- One certificate at a time: each Lean check takes a few hundred megabytes. -/
+initialize compilingRef : IO.Ref Bool ← IO.mkRef false
 
 /-- Write the certificate to a file and have Lean check it. -/
 def compileCertificate (source : String) : IO (Bool × List String × String) := do
   if let some r := (← compiledRef.get)[source]? then return r
-  let dir ← IO.FS.createTempDir
-  let file := dir / "Certificate.lean"
-  IO.FS.writeFile file source
-  let (code, out) ← runLean #[file.toString]
-  IO.FS.removeDirAll dir
-  let out := (out.replace file.toString "Certificate.lean").trimAscii.toString
-  let axioms := match (out.splitOn "'proven' depends on axioms: [").drop 1 |>.head? with
-    | some rest => ((rest.splitOn "]").headD "").splitOn "," |>.map (·.trimAscii.toString) |>.filter (!·.isEmpty)
-    | none => []
-  let ok := code == 0 && !axioms.isEmpty && !axioms.contains "sorryAx" && (out.splitOn "error").length == 1
-  let r := (ok, axioms, out)
-  compiledRef.modify (·.insert source r)
-  return r
+  if ← compilingRef.modifyGet (fun b => (b, true)) then
+    throw <| IO.userError "Lean is checking another certificate. Try again in a few seconds"
+  try
+    let dir ← IO.FS.createTempDir
+    let file := dir / "Certificate.lean"
+    IO.FS.writeFile file source
+    let (code, out) ← runLean #[file.toString]
+    IO.FS.removeDirAll dir
+    let out := (out.replace file.toString "Certificate.lean").trimAscii.toString
+    let axioms := match (out.splitOn "'proven' depends on axioms: [").drop 1 |>.head? with
+      | some rest => ((rest.splitOn "]").headD "").splitOn "," |>.map (·.trimAscii.toString) |>.filter (!·.isEmpty)
+      | none => []
+    let ok := code == 0 && !axioms.isEmpty && !axioms.contains "sorryAx" && (out.splitOn "error").length == 1
+    let r := (ok, axioms, out)
+    compiledRef.modify (·.insert source r)
+    return r
+  finally compilingRef.set false
 
 def launchCheck (i : LaunchInput) : IO LaunchResult := do
   let n (s : String) (d : Nat) (what : String) : IO Nat := match parseScaled s d with
