@@ -1,6 +1,6 @@
 name = "bound-onchain"
 version = "0.1.0"
-defaultTargets = ["BoundLaunch"]
+defaultTargets = ["BoundLaunch", "BoundPerp"]
 
 # lean-svm compiles Lean to Solana sBPF. Clone it here first:
 #   git clone https://github.com/aeyakovenko/lean-svm vendor/lean-svm
@@ -11,3 +11,6 @@ path = "vendor/lean-svm"
 
 [[lean_lib]]
 name = "BoundLaunch"
+
+[[lean_lib]]
+name = "BoundPerp"

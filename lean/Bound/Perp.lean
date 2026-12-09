@@ -609,11 +609,16 @@ structure PythPrice where
   publishTime : Int
   deriving Repr
 
+/-- The first 8 bytes of every `PriceUpdateV2` account: Anchor's `sha256("account:PriceUpdateV2")`, worked out here. -/
+def pythDiscriminator : Array UInt8 := (sha256 "account:PriceUpdateV2".toUTF8.data).extract 0 8
+
+#guard toHex pythDiscriminator == "22f123639d7ef4cd"
+
 /-- Decode a `PriceUpdateV2`: discriminator, write authority, verification level, then the price message. -/
 def decodePyth (d : Array UInt8) : Option PythPrice :=
   let tag := byteAt d 40
   let o := if tag == 0 then 42 else 41
-  if tag > 1 ∨ d.size < o + 60 then none
+  if d.extract 0 8 != pythDiscriminator ∨ tag > 1 ∨ d.size < o + 60 then none
   else some { feedId := toHex (d.extract o (o + 32)), full := tag == 1, price := signedLE d (o + 32) 8,
               conf := readLE d (o + 40) 8, expo := signedLE d (o + 48) 4, publishTime := signedLE d (o + 52) 8 }
 

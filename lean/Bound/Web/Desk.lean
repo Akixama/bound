@@ -521,8 +521,8 @@ def proofAudit : IO Json := do
   | .ok j => auditRef.set (some j); pure j
   | .error _ => throw <| IO.userError s!"Proof audit failed: {(out.takeEnd 300).toString}"
 
-def onchainReport : IO (Option Json) := do
-  let path : System.FilePath := "onchain/build/report.json"
+def onchainReport (file : String := "report.json") : IO (Option Json) := do
+  let path : System.FilePath := "onchain/build" / file
   if !(← path.pathExists) then return none
   return (Json.parse (← IO.FS.readFile path)).toOption
 

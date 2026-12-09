@@ -24,7 +24,7 @@ The proof audit also runs on its own. It exits 1 if any proof rests on `sorry`, 
 cd lean; $env:LEAN_PATH = ".lake/build/lib/lean"; lean --run Audit.lean
 ```
 
-The on-chain program has its own check (Lean, Rust 1.97.1, lean-svm cloned into `onchain/vendor/lean-svm`, see `onchain/lakefile.toml`):
+The on-chain programs have their own check (Lean, Rust 1.97.1, lean-svm cloned into `onchain/vendor/lean-svm`, see `onchain/lakefile.toml`):
 
 ```powershell
 sh onchain/check.sh
@@ -123,6 +123,16 @@ Prices come from Pyth's sponsored price accounts on Solana. Lean derives each ac
 
 The Perps page (`/perps`) runs a ticket for SOL or BTC through `step` at the live Pyth price. It shows the five checks that decide an open (`openChecks_iff` proves they are exactly `step`'s), the liquidation price Lean finds by bisection on its own `liquidatable`, and what the position is worth and what a close pays at prices around the entry. The market parameters get a certificate, as a launch does, that Lean checks before the page says the promises hold.
 
+`onchain/BoundPerp.lean` is the program: InitMarket, Deposit, Withdraw, Open, Close, Liquidate and Claim. Collateral, liquidity and fees are one 6-decimal SPL token (USDC) in a vault owned by the market's PDA. InitMarket checks all ten `Valid` conditions. Every trade reads a Pyth `PriceUpdateV2` account and the clock. The program checks that Pyth's receiver program owns the account, that its discriminator is `sha256("account:PriceUpdateV2")` and that it carries the market's feed, then turns it into the same oracle `PythPrice.oracle` gives. A position is its own account. A close pays its owner; a liquidation pays the owner's token account exactly what a close would, and the liquidator keeps only the position account's rent. lean-svm compiles it to a 21,048-byte sBPF program.
+
+`onchain/test/src/bin/perp.rs` runs it in LiteSVM against the real SPL Token program:
+- It refuses six bad markets.
+- It runs 604 random steps while the price wanders and jumps, and sometimes goes stale, too uncertain or only partly verified. These include 51 deposits, 26 withdrawals, 133 opens, 97 closes, 31 liquidations and 19 fee claims.
+- After every step it checks that the market's record of its vault equals the vault token account and that every win stays payable.
+- It refuses a stranger closing someone's position, a liquidation paying anyone but the owner, an LP withdrawing more than their shares, a price account Pyth does not own, and another feed's price.
+
+`onchain/CheckPerpTrace.lean` replays every instruction. Lean decodes the raw bytes of the price account each one read, runs `Bound.Perp.step`, and requires the same success and the same market afterwards, position by position. Last run: 604 instructions (357 ran, 247 refused, 47 on an oracle price Lean rejects, 31 liquidations), every one matching the model. A trace tampered by one micro-dollar of pool, one flipped result or one changed price byte fails at that line. Compute: open at most 2,487 CU, close 3,022, liquidate 3,355.
+
 ## The desk
 
 | Module | What Lean does |
@@ -151,27 +161,27 @@ The server uses Lean's own `Std.Http`. The pages need no script: search, sorting
 - **What the proofs cover.** A theorem proves what it states. The proofs cover Lean's definitions and the facts given to them. They do not prove that the RPC or DEX Screener report honestly, that a route stays liquid, or that a wallet extension behaves.
 - **The swap transaction.** Lean checks the bytes of the transaction Jupiter assembles. It does not execute Jupiter's program, so the economic effect of the route is checked against the quote, not proven.
 - **Launchpad curves.** Lean decodes the account layouts each launchpad publishes, checked against live mainnet accounts. It does not run a launchpad's program. A spot-price bound is an upper bound, not the exact output, and fees only lower the real output further.
-- **The on-chain program.** The launchpad promises are proven about the model. That `BoundLaunch` follows the model is tested in LiteSVM, not proven. The program is not deployed to mainnet and custodies no funds. lean-svm is experimental and unaudited.
+- **The on-chain programs.** The launchpad and perp promises are proven about the models. That `BoundLaunch` and `BoundPerp` follow them is tested in LiteSVM and replayed by Lean, not proven. Neither program is deployed, and neither custodies funds. lean-svm is experimental and unaudited.
 - **The pool.** The pool is Bound's own constant-product pool inside the same program, not an external AMM. Its liquidity is locked because the program has no instruction that withdraws it.
-- **Perps.** Positions are paper: there is no perp program on chain yet, and the promises are proven about the model in `Perp.lean`. Positions pay no funding or borrow fee, and they open and close at the oracle price with no price impact. Pyth sponsors no ETH account at the standard address, so the markets are SOL and BTC.
+- **Perps.** The page's positions are paper, run through the model in `Perp.lean`. The LiteSVM test's Pyth account is written by the test in Pyth's layout; it is not a signed Pyth update. Positions pay no funding or borrow fee, and they open and close at the oracle price with no price impact. Pyth sponsors no ETH account at the standard address, so the markets are SOL and BTC.
 - **The feed.** It is DEX Screener's recent profiles and boosts, not every launch.
 
 ## Lean share
 
-Measured on 2026-12-09, after perps, over handwritten source, counting non-blank lines and excluding dependencies and build output:
+Measured on 2026-12-09, after the on-chain perp program, over handwritten source, counting non-blank lines and excluding dependencies and build output:
 
 | Language | Files | Lines | Share |
 | --- | --- | --- | --- |
-| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 4,284 | 79% |
-| CSS | `static/styles.css` | 554 | 10% |
-| Rust | `onchain/test/src/main.rs` (LiteSVM test) | 522 | 10% |
-| JavaScript | `static/wallet.js` | 68 | 1.3% |
-| Shell | `onchain/check.sh` | 12 | 0.2% |
+| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 4,940 | 74% |
+| Rust | `onchain/test/src/` (the two LiteSVM tests) | 1,094 | 16% |
+| CSS | `static/styles.css` | 554 | 8% |
+| JavaScript | `static/wallet.js` | 68 | 1% |
+| Shell | `onchain/check.sh` | 15 | 0.2% |
 
-Excluding styling, Lean is 88% of the code. GitHub counts by bytes and gets the same 79%. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
+Excluding styling, Lean is 81% of the code; by bytes, as GitHub counts, it is 75%. The share fell from 79% because LiteSVM, which runs the programs against the real SPL Token program, is driven from Rust. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
 
 ## Next
 
 1. Prove, not test, that `BoundLaunch` follows `Bound.Launch.step`, using lean-svm's certification.
 2. Deploy to devnet, then let the desk buy BoundLaunch coins with a certificate shown beside the goal view.
-3. Write the perp market as an on-chain program in Lean, test it against `Bound.Perp.step` the way BoundLaunch is tested, and add a borrow fee to the model.
+3. Add a borrow fee to the perp model and to BoundPerp, and let the perps page open a position on devnet once BoundPerp is deployed there.

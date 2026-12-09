@@ -119,7 +119,7 @@ def perpsPage (rules : Rules) (q : List (String × String)) (path : String) : IO
   let result ← attempt (perpCheck input)
   let auditR ← attempt proofAudit
   let c ← ctxOf rules path true
-  return .page 200 (layout c "Bound · Perps" (perpsMain result input auditR.toOption))
+  return .page 200 (layout c "Bound · Perps" (perpsMain result input auditR.toOption (← onchainReport "perp_report.json")))
 
 def buyRequest (q : List (String × String)) (mint : String) (wallet : Option String) : Except String BuyRequest := do
   let get k dflt := (lookup q k).getD dflt

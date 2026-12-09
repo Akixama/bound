@@ -389,6 +389,7 @@ def proofsSection (audit : Except String Json) : String :=
 def sourceFiles : List (String × String × String) :=
   [("lean/Bound/Launch.lean", "Launch.lean", "The launchpad model: Valid, Promises and the theorem bound"),
    ("lean/Bound/Perp.lean", "Perp.lean", "Perpetual markets: Valid, Promises and the theorem bound"),
+   ("onchain/BoundPerp.lean", "BoundPerp.lean", "The perp market on chain, compiled to sBPF by lean-svm"),
    ("onchain/BoundLaunch.lean", "BoundLaunch.lean", "The on-chain program, compiled to sBPF by lean-svm"),
    ("lean/Bound/Launchpads.lean", "Launchpads.lean", "Reads pump.fun, LaunchLab and Meteora DBC curves and judges them the same way"),
    ("lean/Bound/TxCheck.lean", "TxCheck.lean", "Reads the swap transaction Jupiter builds and checks it against the quote"),
@@ -435,7 +436,7 @@ def limitsSection : String :=
     ("Coverage", "Recent indexed profiles and boosts, plus direct inspection of any valid mint address."),
     ("Swap transaction", "Lean reads the bytes of the transaction Jupiter builds: who signs, which programs run, how much SOL leaves. It does not execute the Jupiter program."),
     ("Launchpad", "Every promise is proven about the model in Launch.lean. The Lean program on chain is tested against that model in LiteSVM and is not deployed to mainnet."),
-    ("Perps", "Every promise is proven about the model in Perp.lean, and the perps page runs that model at live Pyth prices. Positions are paper: there is no perp program on chain yet."),
+    ("Perps", "Every promise is proven about the model in Perp.lean, and the perps page runs that model at live Pyth prices. Positions are paper: BoundPerp, the on-chain program, is tested against the model in LiteSVM and not deployed."),
     ("Trading", "A connected wallet can sign a Jupiter SOL-to-token buy after Lean approves a live quote and its transaction. No sells or automated orders.")]
   "<section class='content-section' id='limits'>" ++ sectionHead "What Bound checks, and what it does not" "The limits matter as much as the verdict" ++
   "<dl class='reality-list'>" ++ String.join (rows.map fun (n, c) => s!"<div class='reality-row'><dt>{n}</dt><dd>{c}</dd></div>") ++ "</dl></section>"
