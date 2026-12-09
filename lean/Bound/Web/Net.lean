@@ -46,6 +46,10 @@ def fetch (url : String) (body : Option String := none) (headers : List (String 
   let status := (lines.getLast?.getD "0").trimAscii.toString.toNat?.getD 0
   return { status, body := "\n".intercalate lines.dropLast }
 
+/-- The host of a URL, without its path or query, so a key in the query never shows. -/
+def hostOf (url : String) : String :=
+  ((((url.splitOn "://").getLast?.getD url).splitOn "/").headD "").splitOn "?" |>.headD ""
+
 /-- Fetch and parse JSON; anything but a 2xx reply is an error. -/
 def fetchJson (url : String) (body : Option String := none) (headers : List (String × String) := []) :
     IO Json := do
@@ -56,7 +60,7 @@ def fetchJson (url : String) (body : Option String := none) (headers : List (Str
       | .ok j => (j.getObjValAs? String "error").toOption.orElse fun _ =>
           (j.getObjValAs? String "errorMessage").toOption
       | .error _ => none
-    throw <| IO.userError (detail.getD s!"Upstream returned {r.status}")
+    throw <| IO.userError (detail.getD s!"{hostOf url} returned {r.status}")
   match parsed with
   | .ok j => pure j
   | .error _ => throw <| IO.userError "Upstream returned something that is not JSON"

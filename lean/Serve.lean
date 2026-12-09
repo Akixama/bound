@@ -233,7 +233,7 @@ def route (method : Method) (target : String) (body cookie : String) : IO Out :=
   | .post, ["api", "perp", "prepare"] => if perpsShown then perpPrepare (parseQuery body) else return .text 404 "Not found"
   | .post, ["api", "perp", "execute"] => if perpsShown then perpExecute (parseQuery body) else return .text 404 "Not found"
   | .get, "v1" :: rest => apiRoute rest q
-  | .get, ["api", "health"] => return jsonOut [("ok", true), ("network", "solana-mainnet"), ("server", "Lean 4")]
+  | .get, ["api", "health"] => return jsonOut [("ok", true), ("network", "solana-mainnet"), ("server", "Lean 4"), ("rpc", hostOf (← solanaRpc))]
   | .get, ["static", "styles.css"] => return .file "text/css; charset=utf-8" Style.css.toUTF8
   | .get, "static" :: rest => serveStatic ("/".intercalate rest)
   | .get, "source" :: rest =>
