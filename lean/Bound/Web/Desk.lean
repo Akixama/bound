@@ -102,7 +102,7 @@ def feed : IO (Array Pair × Nat) := do
   let mut addresses : Array String := #[]
   let mut age := 0
   for l in lists do
-    let (j, a) ← cachedAge s!"{dexScreener}/{l}" 30000 (fetchJson s!"{dexScreener}/{l}")
+    let (j, a) ← cachedAge s!"{dexScreener}/{l}" 60000 (fetchJson s!"{dexScreener}/{l}") (stale := true)
     age := max age a
     for e in arr j do
       let a := str e "tokenAddress"
@@ -111,7 +111,7 @@ def feed : IO (Array Pair × Nat) := do
   let mut pairs : Array Json := #[]
   for i in [0:(picked.size + 29) / 30] do
     let batch := picked.extract (30 * i) (30 * i + 30)
-    pairs := pairs ++ arr (← getJson s!"{dexScreener}/tokens/v1/solana/{",".intercalate batch.toList}" 30000)
+    pairs := pairs ++ arr (← getJson s!"{dexScreener}/tokens/v1/solana/{",".intercalate batch.toList}" 60000)
   return (bestPairs pairs picked, age)
 
 /-- The SOL price in micro-dollars from DEX Screener's deepest SOL/USD pair. -/

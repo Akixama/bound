@@ -257,6 +257,12 @@ def main : IO Unit := do
     auditState.set (some (← attempt proofAudit))
     sampleLaunch.set (some (← attempt (launchCheck {})))
     if perpsShown then let _ ← attempt (perpCheck {}))
+  -- Keep the feed fresh in the background, so a visitor rarely waits on DEX Screener, and a refusal
+  -- there leaves the last good feed in place.
+  let _ ← IO.asTask (do
+    repeat
+      let _ ← attempt feed
+      IO.sleep 60000)
   -- BOUND_HOST=0.0.0.0 listens on every interface, as a container needs; the default is this machine only.
   let host := ((← IO.getEnv "BOUND_HOST").getD "127.0.0.1").splitOn "." |>.map (·.toNat?.getD 0 |>.toUInt8)
   let part (i : Nat) : UInt8 := host.getD i 0

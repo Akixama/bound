@@ -69,18 +69,27 @@ def fetchJson (url : String) (body : Option String := none) (headers : List (Str
 
 initialize replyCache : IO.Ref (Std.HashMap String (Nat × Json)) ← IO.mkRef {}
 
-/-- `work`'s answer, reused for `ttl` milliseconds. Returns the answer and its age. -/
-def cachedAge (key : String) (ttl : Nat) (work : IO Json) : IO (Json × Nat) := do
+/-- `work`'s answer, reused for `ttl` milliseconds. Returns the answer and its age. With `stale`,
+    a failed refresh returns the last answer instead, at its real age: only for market figures,
+    never for an account a check depends on. -/
+def cachedAge (key : String) (ttl : Nat) (work : IO Json) (stale := false) : IO (Json × Nat) := do
   let now ← IO.monoMsNow
-  if let some (at_, v) := (← replyCache.get)[key]? then
+  let last := (← replyCache.get)[key]?
+  if let some (at_, v) := last then
     if now - at_ < ttl then return (v, now - at_)
-  let v ← work
-  replyCache.modify (·.insert key (now, v))
-  return (v, 0)
+  try
+    let v ← work
+    replyCache.modify (·.insert key (now, v))
+    return (v, 0)
+  catch e =>
+    match last with
+    | some (at_, v) => if stale then return (v, now - at_) else throw e
+    | none => throw e
 
 def cached (key : String) (ttl : Nat) (work : IO Json) : IO Json := return (← cachedAge key ttl work).1
 
-def getJson (url : String) (ttl : Nat) : IO Json := cached url ttl (fetchJson url)
+/-- Market data from DEX Screener: when it refuses, the last answer stands. -/
+def getJson (url : String) (ttl : Nat) : IO Json := return (← cachedAge url ttl (fetchJson url) (stale := true)).1
 
 /-! ## JSON readers -/
 
