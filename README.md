@@ -16,7 +16,7 @@ cd lean; lake build; cd ..
 lean/.lake/build/bin/bound
 ```
 
-Then open http://127.0.0.1:4173/. `lake build` checks every proof and builds the server, a native Lean program. Run it from the repository root: it serves `static/` and shows the source files beside the proofs. `PORT`, `BOUND_RPC`, `BOUND_DEVNET_RPC` and `JUPITER_API_KEY` are optional.
+Then open http://127.0.0.1:4173/. `lake build` checks every proof and builds the server, a native Lean program. Run it from the repository root: it serves the wallet script and fonts from `static/` and shows the source files beside the proofs. `PORT`, `BOUND_RPC`, `BOUND_DEVNET_RPC` and `JUPITER_API_KEY` are optional.
 
 The proof audit also runs on its own. It exits 1 if any proof rests on `sorry`, on a new axiom or on `native_decide`:
 
@@ -198,17 +198,16 @@ The server uses Lean's own `Std.Http`. The pages need no script: search, sorting
 
 ## Lean share
 
-Measured on 2026-12-09, after the deployer moved to Lean, over handwritten source, counting non-blank lines and excluding dependencies and build output:
+Measured on 2026-12-09, after the stylesheet moved to Lean, over handwritten source, counting non-blank lines and excluding dependencies and build output:
 
 | Language | Files | Lines | Share |
 | --- | --- | --- | --- |
-| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 5,810 | 76% |
+| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 6,387 | 84% |
 | Rust | `onchain/test/src/` (the two LiteSVM tests) | 1,105 | 15% |
-| CSS | `static/styles.css` | 572 | 8% |
 | JavaScript | `static/wallet.js` | 108 | 1% |
 | Shell | `onchain/check.sh` | 15 | 0.2% |
 
-Excluding styling, Lean is 83% of the code; by bytes, as GitHub counts, it is 78%. The Rust that remains drives LiteSVM, which runs the programs against the real SPL Token program. The devnet deployer and the transactions the page builds for your wallet are Lean. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
+By bytes, as GitHub counts, Lean is 88%. The stylesheet is Lean data in `lean/Bound/Web/Style.lean`, which the server renders to CSS. Lean checks on every build that every CSS variable a rule uses is defined. The Rust that remains drives LiteSVM, which runs the programs against the real SPL Token program. The devnet deployer and the transactions the page builds for your wallet are Lean. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
 
 ## Next
 

@@ -395,6 +395,7 @@ def sourceFiles : List (String × String × String) :=
    ("lean/Bound/Launchpads.lean", "Launchpads.lean", "Reads pump.fun, LaunchLab and Meteora DBC curves and judges them the same way"),
    ("lean/Bound/TxCheck.lean", "TxCheck.lean", "Reads the swap transaction Jupiter builds and checks it against the quote"),
    ("lean/Bound/Crypto.lean", "Crypto.lean", "SHA-256, base64 and program-derived addresses, proved off the curve"),
+   ("lean/Bound/Web/Style.lean", "Style.lean", "The stylesheet as Lean data, rendered to CSS and checked for undefined variables"),
    ("lean/Deploy.lean", "Deploy.lean", "Deploys BoundPerp to devnet: keys, transactions and Ed25519 signatures in Lean"),
    ("lean/Bound/Gate.lean", "Gate.lean", "Authority policy and the three implications it proves"),
    ("lean/Bound/Web/Desk.lean", "Desk.lean", "What every page needs, read from the chain and decided in Lean"),

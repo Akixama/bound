@@ -1,5 +1,6 @@
 import Std.Http
 import Bound.Web.Devnet
+import Bound.Web.Style
 
 /-!
 # Bound's web server
@@ -202,6 +203,7 @@ def route (method : Method) (target : String) (body cookie : String) : IO Out :=
   | .post, ["api", "perp", "prepare"] => perpPrepare (parseQuery body)
   | .post, ["api", "perp", "execute"] => perpExecute (parseQuery body)
   | .get, ["api", "health"] => return jsonOut [("ok", true), ("network", "solana-mainnet"), ("server", "Lean 4")]
+  | .get, ["static", "styles.css"] => return .file "text/css; charset=utf-8" Style.css.toUTF8
   | .get, "static" :: rest => serveStatic ("/".intercalate rest)
   | .get, "source" :: rest =>
     let p := "/".intercalate rest
