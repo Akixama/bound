@@ -11,7 +11,7 @@ import Lean
 open Lean
 
 def boundModules : Array Name :=
-  #[`Bound.Bytes, `Bound.Gate, `Bound.Mint, `Bound.Trade, `Bound.Tx, `Bound.TxCheck, `Bound.Curve, `Bound.Launch]
+  #[`Bound.Bytes, `Bound.Gate, `Bound.Mint, `Bound.Trade, `Bound.Tx, `Bound.TxCheck, `Bound.Curve, `Bound.Launch, `Bound.Crypto, `Bound.Launchpads, `Bound.Html]
 
 def leansOwn : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 

@@ -7,12 +7,6 @@ mkdir -p build
 lake build BoundLaunch
 LEAN_PATH="$(lake env printenv LEAN_PATH)" ./vendor/lean-svm/.lake/build/bin/lean-svm build BoundLaunch BoundLaunch.entrypoint -o build/bound_launch.so
 (cd test && cargo run --release)
-LEAN_PATH=../lean lean --run CheckTrace.lean build/trace.txt | tee build/replay.txt
-node -e "
-const fs = require('fs');
-const r = JSON.parse(fs.readFileSync('build/litesvm.json', 'utf8'));
-r.leanReplay = fs.readFileSync('build/replay.txt', 'utf8').trim();
-r.checkedAt = new Date().toISOString();
-fs.writeFileSync('build/report.json', JSON.stringify(r, null, 2));
-"
+(cd ../lean && lake build Bound)
+LEAN_PATH=../lean/.lake/build/lib/lean lean --run CheckTrace.lean build/trace.txt
 echo "wrote build/report.json"

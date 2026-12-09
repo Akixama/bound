@@ -1,12 +1,14 @@
 /-
 Replays `build/trace.txt`, written by the LiteSVM test, through Lean's own model of the launchpad.
 
-  LEAN_PATH=../lean lean --run CheckTrace.lean build/trace.txt
+  LEAN_PATH=../lean/.lake/build/lib/lean lean --run CheckTrace.lean build/trace.txt
 
 For every instruction the program ran on chain, `Bound.Launch.step` must agree on whether it succeeds,
 and the curve account afterwards must equal `Bound.Launch.apply`. Exits 1 at the first difference.
+When every instruction matches, it adds the replay to the LiteSVM results in `build/report.json`.
 -/
 import Bound.Launch
+import Lean.Data.Json
 open Bound.Launch
 
 def nats (s : String) : List Nat :=
@@ -58,5 +60,11 @@ def main (args : List String) : IO UInt32 := do
       return 1
     if onChainOk then ok := ok + 1 else refused := refused + 1
     if s.migrated then pool := pool + 1
-  IO.println s!"Lean replayed {n} on-chain instructions ({ok} ran, {refused} refused, {pool} after migration): every one matches Bound.Launch.step"
+  let replay := s!"Lean replayed {n} on-chain instructions ({ok} ran, {refused} refused, {pool} after migration): every one matches Bound.Launch.step"
+  IO.println replay
+  let results : System.FilePath := "build/litesvm.json"
+  if ← results.pathExists then
+    match Lean.Json.parse (← IO.FS.readFile results) with
+    | .ok j => IO.FS.writeFile "build/report.json" ((j.setObjVal! "leanReplay" (.str replay)).pretty ++ "\n")
+    | .error e => IO.eprintln s!"build/litesvm.json: {e}"; return 1
   return 0

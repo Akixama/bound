@@ -1,22 +1,27 @@
 # Bound
 
-Bound is a Solana desk and launchpad written mostly in Lean 4.
+Bound is a Solana desk and launchpad written in Lean 4, down to the web server and the pages it serves.
 
 - **Desk.** Before a wallet signs a SOL-to-token buy, Lean reads the token's mint account and its bonding curve, and decodes the exact transaction Jupiter built. It checks all of them against the trader's rules.
+- **Launchpads.** Lean reads the curve accounts of pump.fun, Raydium LaunchLab and Meteora DBC itself and judges every one of them with the same verdict, so one set of rules covers every launchpad.
 - **Launchpad.** Every rule of a coin is a theorem. A creator states the numbers. Lean decides whether they are valid, writes the coin's certificate and proves twenty promises about it, from the first trade on the curve to the last trade in the pool it graduates into. The on-chain program is written in Lean too, compiled to Solana bytecode with [lean-svm](https://github.com/aeyakovenko/lean-svm).
 
 ## Run
 
-Use Node 22+ and Lean 4.36.0. If `lean` is not on `PATH`, set `BOUND_LEAN` to the executable.
+Use Lean 4.36.0 with Lake, and `curl` on `PATH`. If `lean` is not on `PATH`, set `BOUND_LEAN` to the executable.
 
 ```powershell
-npm install
-npm run lean
-npm run build
-node server.js
+cd lean; lake build; cd ..
+lean/.lake/build/bin/bound
 ```
 
-`npm run lean` compiles the Lean modules in order and runs the proof audit. It fails if any proof rests on `sorry`, on a new axiom or on `native_decide`. Then open http://127.0.0.1:4173/. Bound fails closed if Lean is unavailable. `JUPITER_API_KEY` is optional.
+Then open http://127.0.0.1:4173/. `lake build` checks every proof and builds the server, a native Lean program. Run it from the repository root: it serves `static/` and shows the source files beside the proofs. `PORT`, `BOUND_RPC` and `JUPITER_API_KEY` are optional.
+
+The proof audit also runs on its own. It exits 1 if any proof rests on `sorry`, on a new axiom or on `native_decide`:
+
+```powershell
+cd lean; $env:LEAN_PATH = ".lake/build/lib/lean"; lean --run Audit.lean
+```
 
 The on-chain program has its own check (Lean, Rust 1.97.1, lean-svm cloned into `onchain/vendor/lean-svm`, see `onchain/lakefile.toml`):
 
@@ -64,7 +69,7 @@ A coin has two phases. On the curve it trades against virtual reserves until the
 | `claim_takes_only_fees` | A claim pays exactly the fees and leaves the reserve |
 | `passes_bound_gate` | The mint a launch leaves passes Bound's strictest authority rules |
 
-The Launch section of the app lets anyone state a coin. The server writes its `Certificate.lean`, Lean checks it, and the page shows each condition and the axioms the proof rests on: `propext`, `Classical.choice` and `Quot.sound`, Lean's standard three. For the default launch Lean also previews the pool: 162 buys of 0.5 SOL graduate it at 80.19 SOL, and migration opens the pool with 80.19 SOL against 212.6 M tokens at the curve's last price, burning 79.5 M.
+The Launch section lets anyone state a coin. The server writes its `Certificate.lean`, Lean checks it, and the page shows each condition and the axioms the proof rests on: `propext`, `Classical.choice` and `Quot.sound`, Lean's standard three. For the default launch Lean also previews the pool: 162 buys of 0.5 SOL graduate it at 80.19 SOL, and migration opens the pool with 80.19 SOL against 212.6 M tokens at the curve's last price, burning 79.5 M.
 
 `onchain/BoundLaunch.lean` is the program: Launch, Buy, Sell, Claim and Migrate. A launch checks all twelve `Valid` conditions and accepts only a plain SPL mint with no freeze authority, whose mint authority is the curve's PDA and whose supply is zero. It mints the curve supply and pool reserve once and revokes the mint authority in the same instruction. Migrate takes no signer, burns the surplus with a PDA-signed SPL `Burn`, and reads what the program holds from its own state, so tokens sent to its account change nothing. lean-svm compiles it to a 15,376-byte sBPF program.
 
@@ -75,43 +80,63 @@ The Launch section of the app lets anyone state a coin. The server writes its `C
 - A stranger migrates it. The test checks the pool against the model, the mint's supply against the burn, and that a second migration fails.
 - It runs 160 more random steps in the pool.
 
-`onchain/CheckTrace.lean` replays every instruction through `Bound.Launch.step`. Last run: 286 instructions (226 ran, 60 refused, 162 after migration), every one matching the model. Compute: launch 4,935 CU, buy at most 3,121, sell at most 1,801, migrate 1,716.
+`onchain/CheckTrace.lean` replays every instruction through `Bound.Launch.step` and writes the report the site shows. Last run: 286 instructions (226 ran, 60 refused, 162 after migration), every one matching the model. Compute: launch 4,935 CU, buy at most 3,121, sell at most 1,801, migrate 1,716.
+
+## Every launchpad, one set of rules
+
+DEX Screener reports no liquidity for a token still on a launchpad curve, so a liquidity rule alone would either block every new coin or let all of them through. Bound reads the curve itself:
+
+| Launchpad | Where the curve is | How Lean bounds a buy |
+| --- | --- | --- |
+| pump.fun | `BondingCurve` at the mint's PDA, derived in Lean | Constant product: the exact output |
+| Raydium LaunchLab | `PoolState` at the pair, with its `GlobalConfig` | Constant product exactly, fixed price by its spot price; linear curves are refused |
+| Meteora DBC | `VirtualPool` at the pair, with its `PoolConfig` | The spot price from `sqrt_price`, which a buy only raises |
+
+A curve counts only if the launchpad's program owns both accounts and the pool trades the mint it was found under. Its liquidity is the real SOL on it, valued in Lean at the live SOL price. The verdict is the same everywhere: the curve still trades, in SOL; Lean can price it; its liquidity meets your minimum; and the routed quote asks for no more than the curve can sell. `launchpad_pass_implies` states exactly that, and `unknown_never_allowed` proves Lean never allows a buy on a curve it cannot price. The Launchpads section runs this over every curve in the feed at once, with two batched account reads.
 
 ## The desk
 
 | Module | What Lean does |
 | --- | --- |
 | `Bytes.lean` | Hex, little-endian integers, Solana compact-u16, base58 |
+| `Crypto.lean` | SHA-256, base64 and program-derived addresses, proved off the ed25519 curve |
 | `Mint.lean` | Decodes SPL and Token-2022 mint accounts, including extension tags |
 | `Gate.lean` | Your mint authority, freeze authority and extension rules |
 | `Curve.lean` | Decodes pump.fun bonding curves: progress, real SOL, curve liquidity, the most a buy can get |
+| `Launchpads.lean` | Reads pump.fun, LaunchLab and Meteora DBC curves into one `CurveReading` and judges them with one verdict |
 | `Trade.lean` | Checks the live quote against spend, slippage, fee, liquidity and minimum output |
 | `Tx.lean` | Parses legacy and v0 Solana transaction messages from bytes |
 | `TxCheck.lean` | Reads the Jupiter transaction: only your wallet signs and pays, only known programs, one swap with the quoted amounts, wrapped SOL equal to your spend, bounded priority fee |
+| `Html.lean` | Escapes every outside string on every page, with a proof that escaped text cannot open a tag or end an attribute |
+| `Web/Net.lean` | Solana RPC, DEX Screener and Jupiter over `curl`, with a short cache |
+| `Web/Desk.lean` | Token facts, the verdict under your rules, every curve in the feed, guarded buys, the launch check |
+| `Web/Pages.lean` | Every page, rendered as HTML |
+| `Serve.lean` | The server: routes, the rules cookie, static files |
 
-`lean/Main.lean` is the persistent Lean process the server talks to. `lean/Audit.lean` is the proof audit, shown in the Proofs section. The server keeps the approved transaction message for 30 seconds and rejects a signed transaction whose message differs. The wallet signs locally, and Bound never sees a private key.
+The server uses Lean's own `Std.Http`. The pages need no script: search, sorting, the source tabs, the proofs and the rules dialog are all links, forms and CSS, and your rules live in a cookie. The one script, `static/wallet.js`, finds a wallet through the Wallet Standard and has it sign the transaction Lean approved. The server keeps the approved transaction message for 30 seconds and rejects a signed transaction whose message differs. The wallet signs locally, and Bound never sees a private key.
 
 ## Trust boundaries
 
 - **What the proofs cover.** A theorem proves what it states. The proofs cover Lean's definitions and the facts given to them. They do not prove that the RPC or DEX Screener report honestly, that a route stays liquid, or that a wallet extension behaves.
 - **The swap transaction.** Lean checks the bytes of the transaction Jupiter assembles. It does not execute Jupiter's program, so the economic effect of the route is checked against the quote, not proven.
-- **pump.fun curves.** Curve checks use whole-number arithmetic on the account Lean decodes, the same arithmetic the account follows.
+- **Launchpad curves.** Lean decodes the account layouts each launchpad publishes, checked against live mainnet accounts. It does not run a launchpad's program. A spot-price bound is an upper bound, not the exact output, and fees only lower the real output further.
 - **The on-chain program.** The launchpad promises are proven about the model. That `BoundLaunch` follows the model is tested in LiteSVM, not proven. The program is not deployed to mainnet and custodies no funds. lean-svm is experimental and unaudited.
 - **The pool.** The pool is Bound's own constant-product pool inside the same program, not an external AMM. Its liquidity is locked because the program has no instruction that withdraws it.
-- **The feed.** It is DEX Screener's recent token profile sample, not every launch.
+- **The feed.** It is DEX Screener's recent profiles and boosts, not every launch.
 
 ## Lean share
 
-Measured on 2026-12-08 over handwritten source, counting non-blank lines and excluding dependencies and build output:
+Measured on 2026-12-09 over handwritten source, counting non-blank lines and excluding dependencies and build output:
 
 | Language | Files | Lines | Share |
 | --- | --- | --- | --- |
-| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 1,899 | 45% |
-| JavaScript / JSX | `server.js`, `src/*.js(x)`, scripts, Vite config | 1,397 | 33% |
-| Rust | `onchain/test/src/main.rs` (LiteSVM test) | 522 | 12% |
-| CSS | `src/styles.css` | 429 | 10% |
+| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 3,435 | 75% |
+| Rust | `onchain/test/src/main.rs` (LiteSVM test) | 522 | 11% |
+| CSS | `static/styles.css` | 520 | 11% |
+| JavaScript | `static/wallet.js` | 68 | 1.5% |
+| Shell | `onchain/check.sh` | 12 | 0.3% |
 
-Excluding styling, Lean is 50% of the code. Lean makes every decision Bound takes and holds every proof. JavaScript moves bytes between Solana, Jupiter, Lean and the browser.
+Excluding styling, Lean is 85% of the code. GitHub counts by bytes and gets the same 75%. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
 
 ## Next
 

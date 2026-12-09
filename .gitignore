@@ -1,9 +1,8 @@
 node_modules/
-dist/
-index.html
 *.olean
 *.ilean
 .unslop-backup/
 .claude/
 .env
-fonts/
+/fonts/
+.lake/

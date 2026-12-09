@@ -1,0 +1,12 @@
+name = "bound"
+defaultTargets = ["Bound", "bound"]
+
+# The proofs, the decoders and the web desk.
+[[lean_lib]]
+name = "Bound"
+globs = ["Bound.+"]
+
+# The server: `lake build`, then run `.lake/build/bin/bound` from the repository root.
+[[lean_exe]]
+name = "bound"
+root = "Serve"
