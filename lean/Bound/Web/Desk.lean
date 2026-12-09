@@ -4,6 +4,7 @@ import Bound.Trade
 import Bound.TxCheck
 import Bound.Launchpads
 import Bound.Launch
+import Bound.Perp
 import Bound.Html
 
 /-!
@@ -113,8 +114,8 @@ def feed : IO (Array Pair × Nat) := do
     pairs := pairs ++ arr (← getJson s!"{dexScreener}/tokens/v1/solana/{",".intercalate batch.toList}" 30000)
   return (bestPairs pairs picked, age)
 
-/-- The live SOL price in micro-dollars, from the deepest SOL/USD pair. -/
-def solPriceMicroUsd : IO Nat := do
+/-- The SOL price in micro-dollars from DEX Screener's deepest SOL/USD pair. -/
+def dexSolPrice : IO Nat := do
   let pairs := arr (← getJson s!"{dexScreener}/tokens/v1/solana/{wrappedSol}" 60000)
   let usdPairs := pairs.filter fun p =>
     str (p.getObjValD "baseToken") "address" == wrappedSol && (str (p.getObjValD "quoteToken") "symbol").startsWith "USD"
@@ -124,6 +125,25 @@ def solPriceMicroUsd : IO Nat := do
   match best >>= (num · "priceUsd") with
   | some price => if price > 0 then pure (Html.floatNat (price * 1000000)) else throw <| IO.userError "SOL price unavailable"
   | none => throw <| IO.userError "SOL price unavailable"
+
+/-- Pyth's SOL/USD feed. -/
+def solUsdFeed : String := "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d"
+
+/-- The SOL price in micro-dollars from Pyth's SOL/USD account on Solana, checked the way the perps
+    check it: Pyth's receiver owns the account, it is fully verified, it holds this feed, and the price
+    is positive and under two minutes old. -/
+def pythSolPrice : IO Nat := do
+  let some key := (Perp.feedAccount solUsdFeed).map base58Encode | throw <| IO.userError "Lean could not derive the SOL price account"
+  let some a := (← getAccounts #[key] 5000)[0]?.join | throw <| IO.userError "SOL price account not found"
+  let some p := (if a.owner == Perp.pythReceiver then Perp.decodePyth a.data else none) | throw <| IO.userError "SOL price account is not Pyth's"
+  let o := p.oracle (((← wallMs) / 1000 : Nat) : Int)
+  if p.feedId != solUsdFeed || o.price == 0 || o.age > 120 then throw <| IO.userError "SOL price is unverified or stale"
+  return o.price
+
+/-- The live SOL price in micro-dollars: Pyth on Solana, read through the same RPC as everything else,
+    or DEX Screener when Pyth's account cannot be used. -/
+def solPriceMicroUsd : IO Nat := do
+  try pythSolPrice catch _ => dexSolPrice
 
 /-! ## Launchpad curves -/
 
