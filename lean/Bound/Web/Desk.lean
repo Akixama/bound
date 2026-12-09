@@ -516,7 +516,9 @@ initialize auditRef : IO.Ref (Option Json) ← IO.mkRef none
 /-- Lean's audit of every Bound theorem, run once and kept. -/
 def proofAudit : IO Json := do
   if let some j := ← auditRef.get then return j
-  let (_, out) ← runLean #["--run", "Audit.lean"]
+  -- A container image runs the audit once at build time, where there is memory for it, and saves it here
+  let saved : System.FilePath := "lean/.lake/audit.json"
+  let out ← if ← saved.pathExists then IO.FS.readFile saved else pure (← runLean #["--run", "Audit.lean"]).2
   match Json.parse ((out.splitOn "\n").find? (·.startsWith "{") |>.getD "") with
   | .ok j => auditRef.set (some j); pure j
   | .error _ => throw <| IO.userError s!"Proof audit failed: {(out.takeEnd 300).toString}"

@@ -1,0 +1,7 @@
+**/.lake
+node_modules
+onchain/vendor
+onchain/test/target
+onchain/.devnet-keys
+fonts
+.git

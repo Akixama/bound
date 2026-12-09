@@ -226,8 +226,11 @@ def main : IO Unit := do
     auditState.set (some (← attempt proofAudit))
     sampleLaunch.set (some (← attempt (launchCheck {})))
     let _ ← attempt (perpCheck {}))
-  let addr : Std.Net.SocketAddress := .v4 ⟨Std.Net.IPv4Addr.ofParts 127 0 0 1, port.toUInt16⟩
+  -- BOUND_HOST=0.0.0.0 listens on every interface, as a container needs; the default is this machine only.
+  let host := ((← IO.getEnv "BOUND_HOST").getD "127.0.0.1").splitOn "." |>.map (·.toNat?.getD 0 |>.toUInt8)
+  let part (i : Nat) : UInt8 := host.getD i 0
+  let addr : Std.Net.SocketAddress := .v4 ⟨Std.Net.IPv4Addr.ofParts (part 0) (part 1) (part 2) (part 3), port.toUInt16⟩
   let server ← (Std.Http.Server.serve addr (Std.Http.Server.Handler.ofFn handle)).block
-  IO.println s!"Bound listening on http://127.0.0.1:{port}"
+  IO.println s!"Bound listening on http://{".".intercalate (host.map toString)}:{port}"
   (← IO.getStdout).flush
   server.waitShutdown.block
