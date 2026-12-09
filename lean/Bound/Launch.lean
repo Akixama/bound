@@ -1,11 +1,11 @@
 /-
-Bound · a launch: what a creator states, what must be true of it, and what follows.
+LeanPad · a launch: what a creator states, what must be true of it, and what follows.
 
-  `Launch`    the numbers a creator states for a coin on the Bound curve
+  `Launch`    the numbers a creator states for a coin on the LeanPad curve
   `Valid`     what those numbers must satisfy; a yes or no Lean works out with `decide`
   `step`      one instruction of the on-chain program, as a function on the curve's state
   `run`       any list of instructions, in any order, failed ones changing nothing
-  `Promises`  everything Bound promises about a coin launched from a valid launch
+  `Promises`  everything LeanPad promises about a coin launched from a valid launch
   `bound`     the one theorem: stated and valid, so every promise holds
 
 A coin lives in two phases. On the curve it trades against virtual reserves until its real SOL reaches the
@@ -162,7 +162,7 @@ def claimPaid (s : State) : Nat := s.fees
 def launchMint : MintFacts :=
   { mintAuthorityActive := false, freezeAuthorityActive := false, extensionsAssessed := true }
 
-/-- Bound's strictest rules for a mint. -/
+/-- LeanPad's strictest rules for a mint. -/
 def strictest : AuthorityPolicy :=
   { blockMintAuthority := true, blockFreezeAuthority := true, blockUnassessedExtensions := true }
 
@@ -454,7 +454,7 @@ theorem sell_step_keeps_k (l : Launch) (s s' : State) (t minOut : Nat)
 
 /-! ### The promises -/
 
-/-- Everything Bound promises about a coin launched from the definition `l`. -/
+/-- Everything LeanPad promises about a coin launched from the definition `l`. -/
 structure Promises (l : Launch) : Prop where
   /-- Vault · Whatever is traded, in whatever order, the program holds every lamport of reserve and fees it owes. -/
   vault_always_covers : ∀ actions,
@@ -513,7 +513,7 @@ structure Promises (l : Launch) : Prop where
     (apply l (run l (start l) actions) .claim).realSol = (run l (start l) actions).realSol ∧
     (apply l (run l (start l) actions) .claim).vault = (run l (start l) actions).realSol ∧
     claimPaid (run l (start l) actions) = (run l (start l) actions).fees
-  /-- Mint · The mint a launch leaves passes Bound's own strictest authority rules. -/
+  /-- Mint · The mint a launch leaves passes LeanPad's own strictest authority rules. -/
   passes_bound_gate : authorityGate strictest launchMint = true
 
 /-- Stated and valid, so every promise holds. -/

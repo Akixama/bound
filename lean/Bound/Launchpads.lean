@@ -4,7 +4,7 @@ import Bound.Crypto
 /-!
 # The launchpad aggregator
 
-A token still on a launchpad has no pool, so market data shows no liquidity. Bound reads the
+A token still on a launchpad has no pool, so market data shows no liquidity. LeanPad reads the
 curve account of each launchpad itself, in Lean, and turns it into one `CurveReading`: how much
 SOL the curve holds, how far it is to graduation, how many tokens it can still sell, and how to
 bound what a buy returns. The same rules then apply to every launchpad.
@@ -34,7 +34,7 @@ def Launchpad.program : Launchpad → String
   | .launchLab => "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj"
   | .meteoraDbc => "dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN"
 
-/-- The launchpad DEX Screener reports for a pair, if Bound reads it. -/
+/-- The launchpad DEX Screener reports for a pair, if LeanPad reads it. -/
 def Launchpad.ofDex (dexId : String) : Option Launchpad :=
   match dexId with
   | "pumpfun" => some .pumpFun

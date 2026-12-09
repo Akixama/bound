@@ -2,7 +2,7 @@ import Bound.Web.Devnet
 import Bound.Sign
 
 /-!
-# Bound's devnet deployer
+# LeanPad's devnet deployer
 
 Deploys `onchain/build/bound_perp.so` to Solana devnet with the upgradeable loader, then opens one
 market on it. Everything is Lean: the keys, the transactions, the signatures and the checks.

@@ -1,7 +1,7 @@
 /-!
 # HTML and number formatting
 
-Every page Bound serves is a string Lean builds. Text that came from outside (a token's name, a
+Every page LeanPad serves is a string Lean builds. Text that came from outside (a token's name, a
 mint, an error) goes through `esc`, and `esc_safe` proves the result can never open or close a tag
 or an attribute.
 -/

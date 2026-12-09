@@ -1,4 +1,4 @@
-// Bound's only script. Everything else is HTML that Lean renders. This finds a Solana wallet through
+// LeanPad's only script. Everything else is HTML that Lean renders. This finds a Solana wallet through
 // the Wallet Standard, asks the Lean server to prepare a transaction for it, and has the wallet sign
 // exactly the transaction Lean approved. The server refuses any signed bytes that differ from it.
 (() => {

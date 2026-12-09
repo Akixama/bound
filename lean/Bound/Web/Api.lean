@@ -14,7 +14,7 @@ open Lean Bound.Html
 def apiEndpoints : List (String × String × String) :=
   [("/v1", "/v1", "This index: the Lean version, the theorem count and every endpoint"),
    ("/v1/token/:mint", "/v1/token/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "One mint: its authorities, its market and its launchpad curve, judged under the rules in the query"),
-   ("/v1/feed", "/v1/feed", "The newest Solana tokens Bound watches, with DEX Screener's market figures"),
+   ("/v1/feed", "/v1/feed", "The newest Solana tokens LeanPad watches, with DEX Screener's market figures"),
    ("/v1/launchpads", "/v1/launchpads", "Every pump.fun, LaunchLab and Meteora curve in the feed, read and judged by Lean"),
    ("/v1/launch", "/v1/launch?virtualSol=30&graduationSol=80", "A launch's numbers checked, with a certificate the Lean kernel checked for them"),
    ("/v1/proofs", "/v1/proofs", "Every theorem and the axioms it rests on"),
@@ -95,7 +95,7 @@ def publicAudit (a : Json) : Json :=
   Json.mkObj (front ++ perps ++ back)
 
 def apiIndex (audit : Option Json) : Json := Json.mkObj
-  [("name", "Bound"), ("about", "Read-only JSON from Bound's Lean server. No key needed"), ("server", "Lean 4"),
+  [("name", "LeanPad"), ("about", "Read-only JSON from LeanPad's Lean server. No key needed"), ("server", "Lean 4"),
    ("lean", Lean.versionString),
    ("theorems", match audit with | some a => (publicAudit a).getObjValD "theoremCount" | none => Json.null),
    ("rules", apiRulesNote),

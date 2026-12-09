@@ -1,6 +1,6 @@
-# Bound
+# LeanPad
 
-Bound is a Solana desk and launchpad written in Lean 4, down to the web server and the pages it serves.
+LeanPad is a Solana desk and launchpad written in Lean 4, down to the web server and the pages it serves. Its Lean code keeps the project's first name, Bound: the `Bound` namespace, the `lean/Bound/` folder and the on-chain programs BoundLaunch and BoundPerp.
 
 - **Desk.** Before a wallet signs a SOL-to-token buy, Lean reads the token's mint account and its bonding curve, and decodes the exact transaction Jupiter built. It checks all of them against the trader's rules.
 - **Launchpads.** Lean reads the curve accounts of pump.fun, Raydium LaunchLab and Meteora DBC itself and judges every one of them with the same verdict, so one set of rules covers every launchpad.
@@ -78,7 +78,7 @@ A coin has two phases. On the curve it trades against virtual reserves until the
 | `fee_is_capped` | A trade pays at most 1% in fees |
 | `borrow_is_capped` | Holding a position costs at most 0.1% of its notional at entry an hour, and the fee stays in the pool, for the LPs |
 | `claim_takes_only_fees` | A claim pays exactly the fees and leaves the reserve |
-| `passes_bound_gate` | The mint a launch leaves passes Bound's strictest authority rules |
+| `passes_bound_gate` | The mint a launch leaves passes LeanPad's strictest authority rules |
 
 The Launch section lets anyone state a coin. The server writes its `Certificate.lean`, Lean checks it, and the page shows each condition and the axioms the proof rests on: `propext`, `Classical.choice` and `Quot.sound`, Lean's standard three. For the default launch Lean also previews the pool: 162 buys of 0.5 SOL graduate it at 80.19 SOL, and migration opens the pool with 80.19 SOL against 212.6 M tokens at the curve's last price, burning 79.5 M.
 
@@ -95,7 +95,7 @@ The Launch section lets anyone state a coin. The server writes its `Certificate.
 
 ## Every launchpad, one set of rules
 
-DEX Screener reports no liquidity for a token still on a launchpad curve, so a liquidity rule alone would either block every new coin or let all of them through. Bound reads the curve itself:
+DEX Screener reports no liquidity for a token still on a launchpad curve, so a liquidity rule alone would either block every new coin or let all of them through. LeanPad reads the curve itself:
 
 | Launchpad | Where the curve is | How Lean bounds a buy |
 | --- | --- | --- |
@@ -185,7 +185,7 @@ With a wallet connected, you can deposit into the pool, open a long or short, cl
 | `Web/Perps.lean` | The perps page: oracles, the ticket and the market certificate |
 | `Serve.lean` | The server: routes, the rules cookie, static files |
 
-The server uses Lean's own `Std.Http`. The pages need no script: search, sorting, the source tabs, the proofs and the rules dialog are all links, forms and CSS, and your rules live in a cookie. The one script, `static/wallet.js`, finds a wallet through the Wallet Standard and has it sign the transaction Lean approved. The server keeps the approved transaction message for 30 seconds and rejects a signed transaction whose message differs. The wallet signs locally, and Bound never sees a private key.
+The server uses Lean's own `Std.Http`. The pages need no script: search, sorting, the source tabs, the proofs and the rules dialog are all links, forms and CSS, and your rules live in a cookie. The one script, `static/wallet.js`, finds a wallet through the Wallet Standard and has it sign the transaction Lean approved. The server keeps the approved transaction message for 30 seconds and rejects a signed transaction whose message differs. The wallet signs locally, and LeanPad never sees a private key.
 
 ## API
 
@@ -195,7 +195,7 @@ Read-only JSON under `/v1`, answered by the same Lean code as the pages. Every r
 | --- | --- |
 | `/v1` | The Lean version, the theorem count and every endpoint |
 | `/v1/token/:mint` | One mint: its authorities, its market and its launchpad curve, judged under your rules |
-| `/v1/feed` | The newest Solana tokens Bound watches |
+| `/v1/feed` | The newest Solana tokens LeanPad watches |
 | `/v1/launchpads` | Every pump.fun, LaunchLab and Meteora curve in the feed, read and judged by Lean |
 | `/v1/launch` | A launch's numbers checked, with a certificate the Lean kernel checked for them |
 | `/v1/proofs` | Every theorem and the axioms it rests on |
@@ -213,7 +213,7 @@ curl http://127.0.0.1:4173/v1/token/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
 - **The swap transaction.** Lean checks the bytes of the transaction Jupiter assembles. It does not execute Jupiter's program, so the economic effect of the route is checked against the quote, not proven.
 - **Launchpad curves.** Lean decodes the account layouts each launchpad publishes, checked against live mainnet accounts. It does not run a launchpad's program. A spot-price bound is an upper bound, not the exact output, and fees only lower the real output further.
 - **The on-chain programs.** The launchpad and perp promises are proven about the models. That `BoundLaunch` and `BoundPerp` follow them is tested in LiteSVM and replayed by Lean, not proven. BoundPerp runs on devnet only, where tokens have no value; neither program is on mainnet. lean-svm is experimental and unaudited.
-- **The pool.** The pool is Bound's own constant-product pool inside the same program, not an external AMM. Its liquidity is locked because the program has no instruction that withdraws it.
+- **The pool.** The pool is LeanPad's own constant-product pool inside the same program, not an external AMM. Its liquidity is locked because the program has no instruction that withdraws it.
 - **Perps.** The ticket's positions are paper, run through the model in `Perp.lean`. Live on devnet trades the deployed program; Lean checks each action at the price it reads, and the program checks again at the price when the transaction lands. The LiteSVM test's Pyth account is written by the test in Pyth's layout; it is not a signed Pyth update. Positions pay a borrow fee to the pool but no funding rate between longs and shorts, and they open and close at the oracle price with no price impact. Pyth sponsors no ETH account at the standard address, so the markets are SOL and BTC.
 - **The feed.** It is DEX Screener's recent profiles and boosts, not every launch.
 

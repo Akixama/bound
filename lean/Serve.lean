@@ -4,7 +4,7 @@ import Bound.Web.Style
 import Bound.Web.Api
 
 /-!
-# Bound's web server
+# LeanPad's web server
 
 A native Lean program. It answers every page, form and API call itself, serves the stylesheet and
 the wallet script from `static/`, and keeps the trader's rules in a cookie. Run it from the
@@ -103,7 +103,7 @@ def home (rules : Rules) (q : List (String × String)) (path : String) : IO Out 
     launchpadsSection curvesR ++
     launchSection {} launchR auditR.toOption report ++ methodSection ++ proofsSection auditR ++ apiSection ++
     sourceSection texts ++ venuesSection pairs ++ limitsSection
-  return .page 200 (layout c "Bound · Lean checks the mint before your wallet signs" main)
+  return .page 200 (layout c "LeanPad · Lean checks the mint before your wallet signs" main)
 
 def launchPage (rules : Rules) (q : List (String × String)) (path : String) : IO Out := do
   let d : LaunchInput := {}
@@ -113,9 +113,9 @@ def launchPage (rules : Rules) (q : List (String × String)) (path : String) : I
   let shown := match result with | .ok r => r.input | .error _ => input
   let auditR ← attempt proofAudit
   let c ← ctxOf rules path true
-  let main := "<div class='content-section back-row'><a class='text-link' href='/'>← Bound</a></div>" ++
+  let main := "<div class='content-section back-row'><a class='text-link' href='/'>← LeanPad</a></div>" ++
     launchSection shown result auditR.toOption (← onchainReport)
-  return .page 200 (layout c "Bound · Launch check" main)
+  return .page 200 (layout c "LeanPad · Launch check" main)
 
 def perpsPage (rules : Rules) (q : List (String × String)) (path : String) : IO Out := do
   let d : PerpInput := {}
@@ -125,7 +125,7 @@ def perpsPage (rules : Rules) (q : List (String × String)) (path : String) : IO
   let auditR ← attempt proofAudit
   let c ← ctxOf rules path true
   let live ← attempt readLive
-  return .page 200 (layout c "Bound · Perps" (perpsMain result input auditR.toOption (← onchainReport "perp_report.json") (devnetSection live)) (script := true))
+  return .page 200 (layout c "LeanPad · Perps" (perpsMain result input auditR.toOption (← onchainReport "perp_report.json") (devnetSection live)) (script := true))
 
 def buyRequest (q : List (String × String)) (mint : String) (wallet : Option String) : Except String BuyRequest := do
   let get k dflt := (lookup q k).getD dflt
@@ -143,7 +143,7 @@ def tokenRoute (rules : Rules) (mint : String) (q : List (String × String)) (pa
       | .error e => pure (some (.error e))
     else pure none
   let c ← ctxOf rules path true
-  let title := match d with | .ok d => s!"{(d.facts.pair.map (·.symbol)).getD "Mint"} · Bound" | .error _ => "Mint · Bound"
+  let title := match d with | .ok d => s!"{(d.facts.pair.map (·.symbol)).getD "Mint"} · LeanPad" | .error _ => "Mint · LeanPad"
   return .page 200 (layout c title (tokenPage c mint d form quote) (script := true))
 
 def jsonOut (fields : List (String × Json)) : Out := .json 200 (Json.mkObj fields).compress
@@ -223,7 +223,7 @@ def route (method : Method) (target : String) (body cookie : String) : IO Out :=
   let segments := (path.splitOn "/").filter (!·.isEmpty)
   match method, segments with
   | .get, [] => home rules q target
-  | .get, ["token", mint] => if validMint mint then tokenRoute rules mint q target else return .page 404 (layout (← ctxOf rules "/" true) "Not found · Bound" (tokenPage (← ctxOf rules "/" true) (esc mint) (.error "Enter a valid Solana mint address") {} none))
+  | .get, ["token", mint] => if validMint mint then tokenRoute rules mint q target else return .page 404 (layout (← ctxOf rules "/" true) "Not found · LeanPad" (tokenPage (← ctxOf rules "/" true) (esc mint) (.error "Enter a valid Solana mint address") {} none))
   | .get, ["launch"] => launchPage rules q target
   | .get, ["perps"] => if perpsShown then perpsPage rules q target else return .text 404 "Not found"
   | .post, ["rules"] => return saveRules (parseQuery body)
@@ -247,7 +247,7 @@ def handle (req : Request Body.Stream) : ContextAsync (Response Body.Any) := do
   let cookie := ((req.line.headers.get? (Header.Name.ofString! "cookie")).map toString).getD ""
   let out ← (do
     try route req.line.method target body cookie
-    catch e => pure (Out.page 502 s!"<!doctype html><title>Bound</title><p>{esc (toString e)}</p>") : IO Out)
+    catch e => pure (Out.page 502 s!"<!doctype html><title>LeanPad</title><p>{esc (toString e)}</p>") : IO Out)
   respond out
 
 def main : IO Unit := do
@@ -262,6 +262,6 @@ def main : IO Unit := do
   let part (i : Nat) : UInt8 := host.getD i 0
   let addr : Std.Net.SocketAddress := .v4 ⟨Std.Net.IPv4Addr.ofParts (part 0) (part 1) (part 2) (part 3), port.toUInt16⟩
   let server ← (Std.Http.Server.serve addr (Std.Http.Server.Handler.ofFn handle)).block
-  IO.println s!"Bound listening on http://{".".intercalate (host.map toString)}:{port}"
+  IO.println s!"LeanPad listening on http://{".".intercalate (host.map toString)}:{port}"
   (← IO.getStdout).flush
   server.waitShutdown.block

@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: bound
+    name: leanpad
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile

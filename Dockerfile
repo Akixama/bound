@@ -1,4 +1,4 @@
-# Bound on Render (or any container host): the Lean server, with the Lean toolchain it checks proofs with.
+# LeanPad on Render (or any container host): the Lean server, with the Lean toolchain it checks proofs with.
 FROM debian:bookworm-slim
 
 RUN apt-get update \

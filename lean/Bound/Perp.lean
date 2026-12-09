@@ -1,11 +1,11 @@
 /-
-Bound · a perpetual market: what its parameters must satisfy, and what follows for every trader and LP.
+LeanPad · a perpetual market: what its parameters must satisfy, and what follows for every trader and LP.
 
   `Market`    the parameters of one market: leverage, maintenance margin, fee, profit cap, oracle band
   `Valid`     what those parameters must satisfy; a yes or no Lean works out with `decide`
   `step`      one instruction, as a function on the market's state
   `run`       any list of instructions, in any order, failed ones changing nothing
-  `Promises`  everything Bound promises about a market with valid parameters
+  `Promises`  everything LeanPad promises about a market with valid parameters
   `bound`     the one theorem: valid, so every promise holds
 
 An LP pool is the other side of every position. A position opens at the oracle price with some
@@ -400,7 +400,7 @@ theorem fresh_healthy (m : Market) (hv : m.Valid) (long : Bool) (size c price no
 
 /-! ### The promises -/
 
-/-- Everything Bound promises about a perpetual market with parameters `m`. -/
+/-- Everything LeanPad promises about a perpetual market with parameters `m`. -/
 structure Promises (m : Market) : Prop where
   /-- Vault · Whatever is traded, in whatever order, the program holds every dollar of LP liquidity, trader collateral and fees it owes. -/
   vault_always_covers : ∀ actions,

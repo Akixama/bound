@@ -1,5 +1,5 @@
 /-
-Bound's proof audit. It reads the compiled Bound modules, runs none of their code, and asks of every
+LeanPad's proof audit. It reads the compiled LeanPad modules, runs none of their code, and asks of every
 declaration what it rests on, down to the axioms, the way `#print axioms` does.
 
   lean --run Audit.lean          prints the audit as JSON and exits 1 when anything is wrong

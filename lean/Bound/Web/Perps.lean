@@ -105,7 +105,7 @@ def perpCertificate (m : Market) : String :=
   s!"import Bound.Perp
 open Bound.Perp
 
-/-- A perpetual market on Bound. -/
+/-- A perpetual market on LeanPad. -/
 def market : Market :=
   \{ maxLeverage := {m.maxLeverage}, maintenanceBps := {m.maintenanceBps}, feeBps := {m.feeBps},
     maxProfit := {m.maxProfit}, maxConfBps := {m.maxConfBps}, maxAgeSec := {m.maxAgeSec}, borrowBps := {m.borrowBps} }
@@ -220,7 +220,7 @@ def ticketGoal (r : PerpResult) : String :=
   s!"<div class='panel goal launch-goal'><div class='goal-head'><div class='goal-title'><strong>{if r.accepted then "Opens" else "Refused"}</strong><span>s : State · {sym}-PERP</span></div><span class='goal-engine'>Lean 4.36.0</span></div><div class='goal-body'>{String.join rows}" ++
   s!"<div class='goal-target {cls r.accepted}'><code><span class='turnstile'>⊢</span> step m s (.openPosition …) ≠ none</code><strong>{if r.accepted then "Opens" else "Refused"}</strong></div>" ++
   (if r.valid then "<p class='launch-axioms'>These five checks are exactly when <code>step</code> opens a position: <code>openChecks_iff</code> proves it</p>"
-   else "<p class='launch-axioms'>Bound opens no position in a market whose rules are not valid, since its promises would not hold</p>") ++ "</div></div>"
+   else "<p class='launch-axioms'>LeanPad opens no position in a market whose rules are not valid, since its promises would not hold</p>") ++ "</div></div>"
 
 def positionFacts (r : PerpResult) : String :=
   let q := r.position
@@ -269,7 +269,7 @@ def perpProgramNote (report : Option Json) : String :=
   s!"<div class='onchain-note'><h3>The program behind it</h3>{body}</div>"
 
 def perpsMain (result : Except String PerpResult) (input : PerpInput) (audit : Option Json) (report : Option Json := none) (devnet : String := "") : String :=
-  let head := "<div class='content-section back-row'><a class='text-link' href='/'>← Bound</a></div>" ++
+  let head := "<div class='content-section back-row'><a class='text-link' href='/'>← LeanPad</a></div>" ++
     "<section class='content-section' id='ticket'>" ++
     sectionHead "Perps whose rules are theorems" "An LP pool takes the other side of every position. Lean proves that the pool can always pay every open position its largest win, then runs your trade through the same step function, at a Pyth price it reads from Solana itself"
   match result with

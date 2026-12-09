@@ -6,7 +6,7 @@ import Bound.Web.Desk
 Every page is a string Lean builds. Text from outside (names, symbols, errors, image addresses)
 passes through `esc`, which `Bound.Html.esc_safe` proves cannot open a tag or end an attribute.
 Attributes are quoted with `'`, which `esc` escapes too. Nothing here runs in the browser: the
-only script Bound ships is the wallet connection.
+only script LeanPad ships is the wallet connection.
 -/
 
 namespace Bound.Web
@@ -29,7 +29,7 @@ def iMenu : String := icon "<path d='M4 7h16M4 12h16M4 17h16'/>" 18
 def iRefresh : String := icon "<path d='M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5'/>" 14
 
 def brand : String :=
-  "<a class='brand' href='/' aria-label='Bound home'><svg width='18' height='18' viewBox='0 0 18 18' aria-hidden='true'><path d='M3 2v14M3 9h12M15 4v10' fill='none' stroke='currentColor' stroke-width='1.75' stroke-linecap='round'/></svg><span>Bound</span></a>"
+  "<a class='brand' href='/' aria-label='LeanPad home'><svg width='18' height='18' viewBox='0 0 18 18' aria-hidden='true'><path d='M3 2v14M3 9h12M15 4v10' fill='none' stroke='currentColor' stroke-width='1.75' stroke-linecap='round'/></svg><span>LeanPad</span></a>"
 
 def cls (ok : Bool) : String := if ok then "pass" else "fail"
 
@@ -81,7 +81,7 @@ def navLinks : String :=
 def header (c : Ctx) : String :=
   let status := if c.live then "<span class='net-status live'><span class='net-dot'></span>Mainnet · live</span>"
     else "<span class='net-status fail'><span class='net-dot'></span>Mainnet · feed error</span>"
-  s!"<header class='site-header'><div class='header-inner'>{brand}<nav class='site-nav' aria-label='Main navigation'>{navLinks}</nav><div class='header-right'>{status}<a class='button-secondary small' href='#rules'>Your rules</a><a class='icon-button about-button' href='#about' aria-label='About Bound'>{iHelp}</a><details class='menu'><summary class='icon-button' aria-label='Menu'>{iMenu}</summary><nav class='menu-nav' aria-label='Menu'>{navLinks}</nav></details></div></div></header>"
+  s!"<header class='site-header'><div class='header-inner'>{brand}<nav class='site-nav' aria-label='Main navigation'>{navLinks}</nav><div class='header-right'>{status}<a class='button-secondary small' href='#rules'>Your rules</a><a class='icon-button about-button' href='#about' aria-label='About LeanPad'>{iHelp}</a><details class='menu'><summary class='icon-button' aria-label='Menu'>{iMenu}</summary><nav class='menu-nav' aria-label='Menu'>{navLinks}</nav></details></div></div></header>"
 
 def switchRow (name title copy : String) (on : Bool) : String :=
   s!"<label class='rule-option'><span><strong>{title}</strong><small>{copy}</small></span><input type='checkbox' class='switch' name='{name}' value='1'{if on then " checked" else ""}></label>"
@@ -101,15 +101,15 @@ def rulesModal (c : Ctx) : String :=
     "<button class='button-primary wide' type='submit'>Save rules</button></form>"
 
 def aboutModal : String :=
-  modal "about" "About Bound" <|
-    "<p class='modal-copy'>Bound is a Solana desk written in Lean 4, server and pages included. It reads mint accounts, launchpad curves and swap transactions from mainnet and checks them against your rules in Lean before a wallet signs. Its launchpad states every rule of a coin as a theorem, and its on-chain program is written in Lean too.</p>" ++
+  modal "about" "About LeanPad" <|
+    "<p class='modal-copy'>LeanPad is a Solana desk written in Lean 4, server and pages included. It reads mint accounts, launchpad curves and swap transactions from mainnet and checks them against your rules in Lean before a wallet signs. Its launchpad states every rule of a coin as a theorem, and its on-chain program is written in Lean too.</p>" ++
     s!"<a class='text-link' href='/#source'>Read the Lean source {iArrow}</a>"
 
 def footer : String :=
   s!"<footer class='site-footer'><div class='footer-brand'>{brand}<p>Live Solana discovery with rules you can read</p></div>" ++
   "<div><h3>Explore</h3><a href='/#live'>Feed</a><a href='/#launchpads'>Launchpads</a><a href='/#launch'>Launch</a>" ++ perpsLink ++ "<a href='/#proofs'>Proofs</a><a href='/#api'>API</a><a href='/#source'>Lean source</a><a href='/#limits'>Limits</a></div>" ++
   s!"<div><h3>Sources</h3><a href='https://solana.com/docs' target='_blank' rel='noopener'>Solana docs {iArrowUp 14}</a><a href='https://dexscreener.com/solana' target='_blank' rel='noopener'>DEX Screener {iArrowUp 14}</a><a href='https://github.com/aeyakovenko/lean-svm' target='_blank' rel='noopener'>lean-svm {iArrowUp 14}</a></div>" ++
-  "<p class='footer-bottom'>Bound runs on Solana mainnet. Nothing here is financial advice.</p></footer>"
+  "<p class='footer-bottom'>LeanPad runs on Solana mainnet. Nothing here is financial advice.</p></footer>"
 
 def layout (c : Ctx) (title main : String) (script : Bool := false) : String :=
   "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta name='theme-color' content='#0b0d13'>" ++
@@ -207,7 +207,7 @@ def desk (c : Ctx) (pairs : Array Pair) (feedError : Option String) (q selected 
   let body := match decision with
     | .ok d => goalView c.rules d ++ s!"<div class='goal-actions'><a class='button-primary' href='/token/{selected}'>{if d.pass then "Inspect and trade" else "Full inspection"} {iArrow}</a><a class='button-quiet' href='https://explorer.solana.com/address/{selected}' target='_blank' rel='noopener'>Explorer {iExternal}</a></div>"
     | .error e => if selected.isEmpty then goalWait "Choose a token to evaluate it against your rules" else goalWait e true
-  "<section class='desk' id='top'><div class='desk-heading'><h1>Lean checks the mint before your wallet signs</h1><p>Pick a recent Solana token or paste any mint. Bound reads its authorities at a confirmed slot, reads its launchpad curve if it has one, and runs your rules in Lean.</p></div><div class='desk-grid'>" ++
+  "<section class='desk' id='top'><div class='desk-heading'><h1>Lean checks the mint before your wallet signs</h1><p>Pick a recent Solana token or paste any mint. LeanPad reads its authorities at a confirmed slot, reads its launchpad curve if it has one, and runs your rules in Lean.</p></div><div class='desk-grid'>" ++
   s!"<div class='panel desk-feed'><form class='desk-search' method='get' action='/'>{iSearch}<input name='q' value='{esc q}' placeholder='Token, venue or mint address' aria-label='Search tokens or paste a mint'><button type='submit'>Evaluate</button></form>" ++
   "<div class='desk-cols'><span>Token</span><span>Venue</span><span>Liquidity</span></div><div class='desk-rows'>" ++
   (if visible.isEmpty then s!"<div class='desk-empty'>{empty}</div>" else String.join rows.toList) ++
@@ -349,7 +349,7 @@ def launchSection (input : LaunchInput) (result : Except String LaunchResult) (a
 /-! ## Method, proofs, source, venues, limits -/
 
 def methodSection : String :=
-  let steps := [("Read", "Bound requests the mint account and, for a token still on a launchpad, its curve account, at a confirmed slot."),
+  let steps := [("Read", "LeanPad requests the mint account and, for a token still on a launchpad, its curve account, at a confirmed slot."),
     ("Apply", "Your rules decide which authority and liquidity conditions must hold."),
     ("Evaluate", "Lean decodes the bytes and decides, in the same process that serves this page."),
     ("Explain", "The result shows each check, the Solana slot and the exact source.")]
@@ -361,7 +361,7 @@ def moduleCopy : String → String
   | "Bound.Perp" => "Perpetual markets: every promise to traders and LPs"
   | "Bound.Launchpads" => "Reading pump.fun, LaunchLab and Meteora DBC curves"
   | "Bound.Crypto" => "SHA-256, base64 and program addresses"
-  | "Bound.Html" => "Escaping every page Bound serves"
+  | "Bound.Html" => "Escaping every page LeanPad serves"
   | "Bound.TxCheck" => "The swap transaction Jupiter builds"
   | "Bound.Tx" => "Reading Solana transaction bytes"
   | "Bound.Curve" => "pump.fun bonding curves"
@@ -372,7 +372,7 @@ def moduleCopy : String → String
   | _ => ""
 
 def proofsSection (audit : Except String Json) : String :=
-  let head := sectionHead "Every proof, audited" "Lean reads the compiled Bound modules and follows every theorem down to the axioms it rests on. Nothing may rest on <code>sorry</code>, on a new axiom or on compiled code giving the answer"
+  let head := sectionHead "Every proof, audited" "Lean reads the compiled LeanPad modules and follows every theorem down to the axioms it rests on. Nothing may rest on <code>sorry</code>, on a new axiom or on compiled code giving the answer"
   let body := match audit with
     | .error e => s!"<div class='panel table-state{if e.startsWith "Lean is still" then "" else " error"}'>{esc e}</div>"
     | .ok a =>
@@ -424,9 +424,9 @@ def sourceSection (texts : List String) : String :=
     ("launchpad_pass_implies", "A curve buy Lean allows still trades in SOL, is priced, and its quote is within what the curve can sell"),
     ("findProgramAddress_off_curve", "Every curve address Lean derives is off the ed25519 curve, so no key can sign for it"),
     ("tx_outflow_bounded", "An approved transaction moves no more SOL than you set"),
-    ("esc_safe", "Text from outside can never open a tag or end an attribute on a page Bound serves")]
+    ("esc_safe", "Text from outside can never open a tag or end an attribute on a page LeanPad serves")]
   "<section class='content-section' id='source'>" ++
-  sectionHead "The Lean source" "The launchpad, the curve readers, the checks before a wallet signs and the server itself, read from the files Bound runs" ++
+  sectionHead "The Lean source" "The launchpad, the curve readers, the checks before a wallet signs and the server itself, read from the files LeanPad runs" ++
   s!"<div class='source-layout'><div class='panel editor tabs'>{radios}<div class='editor-top'><div class='editor-tabs' role='tablist'>{tabs}</div></div>{panes}</div>" ++
   "<aside class='proof-aside'><h3>Some of what is proved</h3>" ++ String.join (theorems.map fun (n, c) => s!"<div class='proof-item'><code>{n}</code><p>{c}</p></div>") ++
   "<div class='proof-boundary'><h3>Where the proof ends</h3><p>Lean does not verify the RPC provider, Jupiter's program, a launchpad's own program, liquidity persistence or future price. The launchpad proofs are about its model; LiteSVM tests that the program follows it.</p></div></aside></div></section>"
@@ -454,7 +454,7 @@ def limitsSection : String :=
     ("Swap transaction", "Lean reads the bytes of the transaction Jupiter builds: who signs, which programs run, how much SOL leaves. It does not execute the Jupiter program."),
     ("Launchpad", "Every promise is proven about the model in Launch.lean. The Lean program on chain is tested against that model in LiteSVM and is not deployed to mainnet."),
     ("Trading", "A connected wallet can sign a Jupiter SOL-to-token buy after Lean approves a live quote and its transaction. No sells or automated orders.")]
-  "<section class='content-section' id='limits'>" ++ sectionHead "What Bound checks, and what it does not" "The limits matter as much as the verdict" ++
+  "<section class='content-section' id='limits'>" ++ sectionHead "What LeanPad checks, and what it does not" "The limits matter as much as the verdict" ++
   "<dl class='reality-list'>" ++ String.join ((rows ++ if perpsShown then perpRow else []).map fun (n, c) => s!"<div class='reality-row'><dt>{n}</dt><dd>{c}</dd></div>") ++ "</dl></section>"
 
 /-! ## The token page and the guarded buy -/

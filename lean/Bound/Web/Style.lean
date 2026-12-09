@@ -1,5 +1,5 @@
 /-!
-# Bound's stylesheet, in Lean
+# LeanPad's stylesheet, in Lean
 
 Every rule of the page's look is Lean data: a selector and its declarations, and the media queries
 that nest them. The server renders it to CSS at `/static/styles.css`. Lean checks on every build that
@@ -26,7 +26,7 @@ def stylesheet : List Css := [
   rule "@font-face" [("font-family", "'IBM Plex Sans'"), ("font-style", "normal"), ("font-weight", "500"), ("font-display", "swap"), ("src", "url(/static/fonts/ibm-plex-sans-latin-500-normal.woff2) format('woff2')")],
   rule "@font-face" [("font-family", "'IBM Plex Mono'"), ("font-style", "normal"), ("font-weight", "400"), ("font-display", "swap"), ("src", "url(/static/fonts/ibm-plex-mono-latin-400-normal.woff2) format('woff2')")],
   rule "@font-face" [("font-family", "'IBM Plex Mono'"), ("font-style", "normal"), ("font-weight", "500"), ("font-display", "swap"), ("src", "url(/static/fonts/ibm-plex-mono-latin-500-normal.woff2) format('woff2')")],
-  -- Bound: a proof assistant's goal view at night. Ink neutrals, one cobalt accent, Plex Sans and Mono.
+  -- LeanPad: a proof assistant's goal view at night. Ink neutrals, one cobalt accent, Plex Sans and Mono.
   rule ":root" [("--deep", "#08090e"), ("--bg", "#0b0d13"), ("--card", "#10131a"), ("--raised", "#171b24"), ("--hover", "#1c212c"), ("--line", "rgba(238, 240, 245, 0.08)"), ("--line-strong", "rgba(238, 240, 245, 0.14)"), ("--text", "#eef0f5"), ("--sub", "#a3a9b8"), ("--muted", "#7d8598"), ("--accent", "#8fb3ff"), ("--accent-dim", "rgba(143, 179, 255, 0.14)"), ("--pass", "#4cc38a"), ("--pass-dim", "rgba(76, 195, 138, 0.1)"), ("--fail", "#ef6b6f"), ("--fail-dim", "rgba(239, 107, 111, 0.1)"), ("--ease", "cubic-bezier(0.22, 1, 0.36, 1)"), ("--sans", "'IBM Plex Sans', system-ui, sans-serif"), ("--mono", "'IBM Plex Mono', ui-monospace, monospace"), ("color-scheme", "dark"), ("font-family", "var(--sans)"), ("color", "var(--text)"), ("background", "var(--bg)"), ("font-synthesis", "none"), ("-webkit-font-smoothing", "antialiased")],
   rule "*" [("box-sizing", "border-box")],
   rule "html" [("scroll-behavior", "smooth")],

@@ -6,7 +6,7 @@ import Bound.Crypto
 /-!
 # The network edge
 
-Bound talks to three services: a Solana RPC node, DEX Screener and Jupiter. Lean starts `curl` for
+LeanPad talks to three services: a Solana RPC node, DEX Screener and Jupiter. Lean starts `curl` for
 each request and reads the reply as JSON. Replies are cached for a few seconds so a page that asks
 for the same account twice reads it once.
 -/
@@ -30,7 +30,7 @@ structure Reply where
 /-- One HTTPS request through curl. A body makes it a JSON POST, sent on curl's stdin. -/
 def fetch (url : String) (body : Option String := none) (headers : List (String × String) := []) :
     IO Reply := do
-  let base := #["-sS", "--max-time", "15", "-A", "Bound/0.3", "-w", "\n%{http_code}"]
+  let base := #["-sS", "--max-time", "15", "-A", "LeanPad/0.3", "-w", "\n%{http_code}"]
   let hdrs := headers.foldl (fun acc (k, v) => acc ++ #["-H", s!"{k}: {v}"]) #[]
   let post := if body.isSome then #["-X", "POST", "-H", "content-type: application/json", "--data-binary", "@-"] else #[]
   let args := base ++ hdrs ++ post ++ #[url]
@@ -150,7 +150,7 @@ def getAccounts (keys : Array String) (ttl : Nat := 10000) : IO (Array (Option A
 
 def leanBinary : IO String := return (← IO.getEnv "BOUND_LEAN").getD "lean"
 
-/-- Run `lean` on `args` from the `lean/` folder, with the built Bound modules on its path. -/
+/-- Run `lean` on `args` from the `lean/` folder, with the built LeanPad modules on its path. -/
 def runLean (args : Array String) : IO (UInt32 × String) := do
   let cmd ← leanBinary
   let env : Array (String × Option String) := #[("LEAN_PATH", some ".lake/build/lib/lean")]

@@ -7,7 +7,7 @@ Enough to sign Solana transactions in Lean: SHA-512 (FIPS 180-4), and Ed25519 ke
 signing (RFC 8032). SHA-512's constants are not typed in: Lean works them out from the primes, as
 the standard defines them. The test vectors below are checked on every build.
 
-This is for Bound's devnet deployer. It is not constant time, so it is no place for a key with value.
+This is for LeanPad's devnet deployer. It is not constant time, so it is no place for a key with value.
 -/
 
 namespace Bound

@@ -10,7 +10,7 @@ keeps the tokens that price it at the curve's last price, and every other token 
 The pool is a constant-product pool with no withdraw instruction, so its liquidity is locked for good.
 
 A launch mints the whole supply (curve supply and pool reserve) once and then revokes the mint authority.
-The mint must have no freeze authority and no extensions. So every coin launched here passes Bound's own
+The mint must have no freeze authority and no extensions. So every coin launched here passes LeanPad's own
 strictest authority rules, by construction.
 
 Instructions (tag = ix[0]):

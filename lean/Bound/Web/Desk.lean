@@ -441,7 +441,7 @@ def certificate (name ticker : String) (l : Launch.Launch) : String :=
   s!"import Bound.Launch
 open Bound.Launch
 
-/-- {title}: a launch on the Bound curve. -/
+/-- {title}: a launch on the LeanPad curve. -/
 def launch : Launch :=
   \{ virtualSol := {l.virtualSol}, virtualTokens := {l.virtualTokens}, curveSupply := {l.curveSupply},
     poolReserve := {l.poolReserve}, feeBps := {l.feeBps}, graduationSol := {l.graduationSol} }
@@ -519,7 +519,7 @@ def launchCheck (i : LaunchInput) : IO LaunchResult := do
 
 initialize auditRef : IO.Ref (Option Json) ← IO.mkRef none
 
-/-- Lean's audit of every Bound theorem, run once and kept. -/
+/-- Lean's audit of every LeanPad theorem, run once and kept. -/
 def proofAudit : IO Json := do
   if let some j := ← auditRef.get then return j
   -- A container image runs the audit once at build time, where there is memory for it, and saves it here

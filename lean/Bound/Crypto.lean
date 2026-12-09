@@ -1,10 +1,10 @@
 import Bound.Bytes
 
 /-!
-# The cryptography Bound needs to find accounts itself
+# The cryptography LeanPad needs to find accounts itself
 
 Solana derives a program's accounts from seeds: SHA-256 of the seeds, the program and a marker,
-kept only if the hash is *not* a point on the ed25519 curve. Bound computes these addresses here
+kept only if the hash is *not* a point on the ed25519 curve. LeanPad computes these addresses here
 instead of asking a library, so a pump.fun curve is found from its mint by Lean alone.
 
 Also base64, the encoding Solana RPC and Jupiter use for account data and transactions.
