@@ -1,0 +1,25 @@
+{
+  "cluster": "devnet",
+  "deployTx": "2VErrVAcZa2kJ1932P1fppKcBAw7PeybaGpXs754KZNvcAVD1PM6vCj5JvVNUdF3EnoF4CbRpUH7J98NSis2Ag1G",
+  "feed": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d",
+  "market": "B8Yy88pPu4J5fWuPcrBzhGdyDyS1nbapCCE3KyYzSFu9",
+  "marketPda": "Ds4rg7keP27eiPDFsiowdMhAAcMioBjjMPHjrHe7wibP",
+  "marketTx": "4maxK9hQGY1PwSP8v6QkSwnZ1QsCrLxmHQ96dwzwgBkdHdsewjBeh2Hkz4dxuANHUVyHT7gfkTQiLctf3oH94uYu",
+  "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  "programData": "GiVKZSPxs3d7cEJykNRgYc3kLpZBBXvNgWwdNaVAcn79",
+  "programId": "6LSKbu3hrC8unQ9UkmZmAAkkc3BeFeeKHv6mwYwpKGvG",
+  "pyth": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+  "rules": {
+    "borrowBps": 1,
+    "feeBps": 6,
+    "maintenanceBps": 250,
+    "maxAgeSec": 60,
+    "maxConfBps": 100,
+    "maxLeverage": 20,
+    "maxProfit": 5
+  },
+  "soBytes": 21784,
+  "soSha256": "7926a0545f6df3b6920ae64c07c7c3360e4a6fb9ffde0b520db1ff0a8ac67116",
+  "upgradeAuthority": "6vhmxhmG1n86naiQEbd6pSuMwGAaMw8t8pmRzjGrKcH9",
+  "vault": "C2w6ywcrb3c2A1rGdr2NLsd7RSdJELXeYHgpwP6FxBZk"
+}

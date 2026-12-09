@@ -104,16 +104,20 @@ def arr (j : Json) : Array Json := (j.getArr?).toOption.getD #[]
 
 /-! ## Solana RPC -/
 
-def rpc (method : String) (params : Json) (ttl : Nat := 0) : IO Json := do
+/-- One JSON-RPC call to the node at `url`. -/
+def rpcAt (url method : String) (params : Json) (ttl : Nat := 0) : IO Json := do
   let body := (Json.mkObj [("jsonrpc", "2.0"), ("id", (1 : Nat)), ("method", method), ("params", params)]).compress
   let call : IO Json := do
-    let j ← fetchJson (← solanaRpc) (some body)
+    let j ← fetchJson url (some body)
     match j.getObjVal? "error" with
     | .ok e => throw <| IO.userError ((e.getObjValAs? String "message").toOption.getD "Solana RPC error")
     | .error _ => match j.getObjVal? "result" with
       | .ok r => pure r
       | .error _ => throw <| IO.userError "Solana RPC returned no result"
-  if ttl == 0 then call else cached body ttl call
+  if ttl == 0 then call else cached (url ++ body) ttl call
+
+def rpc (method : String) (params : Json) (ttl : Nat := 0) : IO Json := do
+  rpcAt (← solanaRpc) method params ttl
 
 structure Account where
   owner : String

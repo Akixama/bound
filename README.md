@@ -16,7 +16,7 @@ cd lean; lake build; cd ..
 lean/.lake/build/bin/bound
 ```
 
-Then open http://127.0.0.1:4173/. `lake build` checks every proof and builds the server, a native Lean program. Run it from the repository root: it serves `static/` and shows the source files beside the proofs. `PORT`, `BOUND_RPC` and `JUPITER_API_KEY` are optional.
+Then open http://127.0.0.1:4173/. `lake build` checks every proof and builds the server, a native Lean program. Run it from the repository root: it serves `static/` and shows the source files beside the proofs. `PORT`, `BOUND_RPC`, `BOUND_DEVNET_RPC` and `JUPITER_API_KEY` are optional.
 
 The proof audit also runs on its own. It exits 1 if any proof rests on `sorry`, on a new axiom or on `native_decide`:
 
@@ -29,6 +29,8 @@ The on-chain programs have their own check (Lean, Rust 1.97.1, lean-svm cloned i
 ```powershell
 sh onchain/check.sh
 ```
+
+To deploy your own BoundPerp to devnet, build it with `onchain/check.sh`, then run `cargo run --release --bin deploy` in `onchain/test`. It makes devnet-only keys in `onchain/.devnet-keys/`, which git ignores, or in `BOUND_DEVNET_KEYS` if you set it. It asks you to fund the deploy key with about 1 devnet SOL, then writes `onchain/devnet.json`, which the page reads.
 
 ## The launchpad
 
@@ -134,6 +136,26 @@ The Perps page (`/perps`) runs a ticket for SOL or BTC through `step` at the liv
 
 `onchain/CheckPerpTrace.lean` replays every instruction. Lean decodes the raw bytes of the price account each one read, runs `Bound.Perp.step`, and requires the same success and the same market afterwards, position by position. Last run: 603 instructions (247 ran, 356 refused, 23 on an oracle price Lean rejects, 23 liquidations), every one matching the model, with $16,212.87 of borrow fees left in the pool. Most refusals are liquidations a keeper tried on healthy positions. A trace tampered by one micro-dollar of pool, one flipped result, one changed price byte or a position's open time moved an hour fails at that line. Compute: open at most 2,500 CU, close 3,321, liquidate 3,653.
 
+### On devnet
+
+BoundPerp is deployed on Solana devnet as [`6LSKbu3hrC8unQ9UkmZmAAkkc3BeFeeKHv6mwYwpKGvG`](https://explorer.solana.com/address/6LSKbu3hrC8unQ9UkmZmAAkkc3BeFeeKHv6mwYwpKGvG?cluster=devnet), with one SOL market, [`B8Yy88pPu4J5fWuPcrBzhGdyDyS1nbapCCE3KyYzSFu9`](https://explorer.solana.com/address/B8Yy88pPu4J5fWuPcrBzhGdyDyS1nbapCCE3KyYzSFu9?cluster=devnet). It uses Circle's devnet USDC, Pyth's sponsored SOL price account on devnet, and the page's default rules. `onchain/devnet.json` records every address. `onchain/test/src/bin/deploy.rs` deployed it through the upgradeable loader, checked that the bytes on devnet are `build/bound_perp.so`, and read the market back. It runs again safely: it never deploys twice or makes a second market. Devnet tokens have no value, and the upgrade authority is a devnet-only key.
+
+The Perps page has a Live on devnet section. On every load, Lean reads these from devnet and decodes the bytes itself:
+- the program and its ProgramData
+- the market
+- every position in the market
+- the vault
+- the Pyth price
+
+Then it checks seven things:
+- the program's sha256 equals the local build
+- the market's rules are `Valid`
+- the live state meets `Inv`: the vault equals pool plus fees plus collateral, the reserves fit in the pool, and every position is within its leverage and reserve
+- its own sums match the market's tallies
+- the vault token account holds what the market records
+
+With a wallet connected, you can deposit into the pool, open a long or short, close a position or withdraw your shares. Each action first passes `step` in Lean, with the same checks the ticket shows. Lean then compiles the transaction byte by byte: a system `CreateAccountWithSeed` for a new position or LP account, so your wallet is the only signer, followed by the BoundPerp instruction. The wallet signs exactly those bytes. The server refuses any other bytes and sends the signed transaction to devnet. Simulated on devnet, an open passed every account and oracle check, and BoundPerp refused it with `0x5` because the pool was empty, which is `openChecks`' last check. You need devnet USDC from [faucet.circle.com](https://faucet.circle.com) and a little devnet SOL. The pool starts empty, so deposit before you open.
+
 ## The desk
 
 | Module | What Lean does |
@@ -162,27 +184,27 @@ The server uses Lean's own `Std.Http`. The pages need no script: search, sorting
 - **What the proofs cover.** A theorem proves what it states. The proofs cover Lean's definitions and the facts given to them. They do not prove that the RPC or DEX Screener report honestly, that a route stays liquid, or that a wallet extension behaves.
 - **The swap transaction.** Lean checks the bytes of the transaction Jupiter assembles. It does not execute Jupiter's program, so the economic effect of the route is checked against the quote, not proven.
 - **Launchpad curves.** Lean decodes the account layouts each launchpad publishes, checked against live mainnet accounts. It does not run a launchpad's program. A spot-price bound is an upper bound, not the exact output, and fees only lower the real output further.
-- **The on-chain programs.** The launchpad and perp promises are proven about the models. That `BoundLaunch` and `BoundPerp` follow them is tested in LiteSVM and replayed by Lean, not proven. Neither program is deployed, and neither custodies funds. lean-svm is experimental and unaudited.
+- **The on-chain programs.** The launchpad and perp promises are proven about the models. That `BoundLaunch` and `BoundPerp` follow them is tested in LiteSVM and replayed by Lean, not proven. BoundPerp runs on devnet only, where tokens have no value; neither program is on mainnet. lean-svm is experimental and unaudited.
 - **The pool.** The pool is Bound's own constant-product pool inside the same program, not an external AMM. Its liquidity is locked because the program has no instruction that withdraws it.
-- **Perps.** The page's positions are paper, run through the model in `Perp.lean`. The LiteSVM test's Pyth account is written by the test in Pyth's layout; it is not a signed Pyth update. Positions pay a borrow fee to the pool but no funding rate between longs and shorts, and they open and close at the oracle price with no price impact. Pyth sponsors no ETH account at the standard address, so the markets are SOL and BTC.
+- **Perps.** The ticket's positions are paper, run through the model in `Perp.lean`. Live on devnet trades the deployed program; Lean checks each action at the price it reads, and the program checks again at the price when the transaction lands. The LiteSVM test's Pyth account is written by the test in Pyth's layout; it is not a signed Pyth update. Positions pay a borrow fee to the pool but no funding rate between longs and shorts, and they open and close at the oracle price with no price impact. Pyth sponsors no ETH account at the standard address, so the markets are SOL and BTC.
 - **The feed.** It is DEX Screener's recent profiles and boosts, not every launch.
 
 ## Lean share
 
-Measured on 2026-12-09, after the borrow fee, over handwritten source, counting non-blank lines and excluding dependencies and build output:
+Measured on 2026-12-09, after the devnet deployment, over handwritten source, counting non-blank lines and excluding dependencies and build output:
 
 | Language | Files | Lines | Share |
 | --- | --- | --- | --- |
-| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 5,019 | 74% |
-| Rust | `onchain/test/src/` (the two LiteSVM tests) | 1,105 | 16% |
-| CSS | `static/styles.css` | 554 | 8% |
-| JavaScript | `static/wallet.js` | 68 | 1% |
+| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 5,478 | 72% |
+| Rust | `onchain/test/src/` (the two LiteSVM tests and the devnet deployer) | 1,407 | 19% |
+| CSS | `static/styles.css` | 572 | 8% |
+| JavaScript | `static/wallet.js` | 108 | 1% |
 | Shell | `onchain/check.sh` | 15 | 0.2% |
 
-Excluding styling, Lean is 81% of the code; by bytes, as GitHub counts, it is 76%. The share fell from 79% because LiteSVM, which runs the programs against the real SPL Token program, is driven from Rust. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
+Excluding styling, Lean is 78% of the code; by bytes, as GitHub counts, it is 74%. The share fell from 79% because LiteSVM, which runs the programs against the real SPL Token program, is driven from Rust, and so is the one-time devnet deployer. The transactions the page builds for your wallet are compiled in Lean. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
 
 ## Next
 
 1. Prove, not test, that `BoundLaunch` follows `Bound.Launch.step`, using lean-svm's certification.
 2. Deploy to devnet, then let the desk buy BoundLaunch coins with a certificate shown beside the goal view.
-3. Deploy BoundPerp to devnet and let the perps page open a real position there, signed by your wallet.
+3. Run a keeper that liquidates devnet positions below the margin, and show its record on the perps page.

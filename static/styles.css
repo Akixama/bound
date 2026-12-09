@@ -578,3 +578,22 @@ a.button-primary, a.button-secondary, a.button-quiet { text-decoration: none; }
   .perp-row { grid-template-columns: minmax(0, 1fr) 88px 88px; padding: 0 16px; }
   .perp-row > span:nth-child(3), .perp-row > span:nth-child(4), .perp-row > span:nth-child(6) { display: none; }
 }
+
+/* BoundPerp on devnet */
+.devnet-grid { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; align-items: start; }
+.devnet-goal .devnet-facts { padding: 0 20px 20px; }
+.devnet-facts { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.devnet-facts dd { font-size: 15px; overflow-wrap: anywhere; }
+.devnet-wallet { display: grid; gap: 12px; padding: 20px; }
+.devnet-wallet h3 { font-size: 14px; font-weight: 500; }
+.devnet-wallet .trade-copy { color: var(--sub); font-size: 13px; line-height: 20px; }
+.devnet-form { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.devnet-form label { display: grid; gap: 6px; color: var(--sub); font-size: 13px; }
+.devnet-table .perp-row { grid-template-columns: minmax(88px, 1fr) repeat(4, minmax(72px, 1fr)) 72px; padding: 0 12px; gap: 8px; font-size: 13px; }
+.devnet-sent { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; font-size: 13px; }
+.devnet-sent.pass strong { color: var(--pass); }
+.devnet-sent.fail strong { color: var(--fail); }
+.text-button { border: 0; padding: 0; background: none; color: var(--text); font: inherit; text-decoration: underline; cursor: pointer; }
+@media (max-width: 1100px) {
+  .devnet-grid { grid-template-columns: 1fr; }
+}

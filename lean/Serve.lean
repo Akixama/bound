@@ -1,5 +1,5 @@
 import Std.Http
-import Bound.Web.Perps
+import Bound.Web.Devnet
 
 /-!
 # Bound's web server
@@ -119,7 +119,8 @@ def perpsPage (rules : Rules) (q : List (String × String)) (path : String) : IO
   let result ← attempt (perpCheck input)
   let auditR ← attempt proofAudit
   let c ← ctxOf rules path true
-  return .page 200 (layout c "Bound · Perps" (perpsMain result input auditR.toOption (← onchainReport "perp_report.json")))
+  let live ← attempt readLive
+  return .page 200 (layout c "Bound · Perps" (perpsMain result input auditR.toOption (← onchainReport "perp_report.json") (devnetSection live)) (script := true))
 
 def buyRequest (q : List (String × String)) (mint : String) (wallet : Option String) : Except String BuyRequest := do
   let get k dflt := (lookup q k).getD dflt
@@ -159,6 +160,21 @@ def execute (form : List (String × String)) : IO Out := do
   | .error e => return jsonError e
   | .ok x => return jsonOut [("status", x.status), ("signature", x.signature), ("html", executedHtml x)]
 
+def perpWallet (form : List (String × String)) : IO Out := do
+  match ← attempt (do let l ← readLive; pure (walletHtml l (← readWallet l ((lookup form "wallet").getD "")))) with
+  | .error e => return jsonError e
+  | .ok html => return jsonOut [("html", html)]
+
+def perpPrepare (form : List (String × String)) : IO Out := do
+  match ← attempt (preparePerp form) with
+  | .error e => return jsonError e
+  | .ok p => return jsonOut [("approved", p.approved), ("id", p.id), ("transaction", p.transaction), ("html", preparedPerpHtml p)]
+
+def perpExecute (form : List (String × String)) : IO Out := do
+  match ← attempt (executePerp ((lookup form "id").getD "") ((lookup form "signed").getD "")) with
+  | .error e => return jsonError e
+  | .ok x => return jsonOut [("status", x.status), ("signature", x.signature), ("html", sentPerpHtml x)]
+
 def saveRules (form : List (String × String)) : Out :=
   let on k := lookup form k == some "1"
   let minimum := ((lookup form "minLiquidity").bind String.toNat?).getD 10000
@@ -182,6 +198,9 @@ def route (method : Method) (target : String) (body cookie : String) : IO Out :=
   | .post, ["rules"] => return saveRules (parseQuery body)
   | .post, ["api", "trade", "prepare"] => prepare rules (parseQuery body)
   | .post, ["api", "trade", "execute"] => execute (parseQuery body)
+  | .post, ["api", "perp", "wallet"] => perpWallet (parseQuery body)
+  | .post, ["api", "perp", "prepare"] => perpPrepare (parseQuery body)
+  | .post, ["api", "perp", "execute"] => perpExecute (parseQuery body)
   | .get, ["api", "health"] => return jsonOut [("ok", true), ("network", "solana-mainnet"), ("server", "Lean 4")]
   | .get, "static" :: rest => serveStatic ("/".intercalate rest)
   | .get, "source" :: rest =>

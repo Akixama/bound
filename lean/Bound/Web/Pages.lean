@@ -390,6 +390,7 @@ def sourceFiles : List (String × String × String) :=
   [("lean/Bound/Launch.lean", "Launch.lean", "The launchpad model: Valid, Promises and the theorem bound"),
    ("lean/Bound/Perp.lean", "Perp.lean", "Perpetual markets: Valid, Promises and the theorem bound"),
    ("onchain/BoundPerp.lean", "BoundPerp.lean", "The perp market on chain, compiled to sBPF by lean-svm"),
+   ("lean/Bound/Web/Devnet.lean", "Devnet.lean", "Reads BoundPerp on devnet, checks it against the model and compiles the transactions a wallet signs"),
    ("onchain/BoundLaunch.lean", "BoundLaunch.lean", "The on-chain program, compiled to sBPF by lean-svm"),
    ("lean/Bound/Launchpads.lean", "Launchpads.lean", "Reads pump.fun, LaunchLab and Meteora DBC curves and judges them the same way"),
    ("lean/Bound/TxCheck.lean", "TxCheck.lean", "Reads the swap transaction Jupiter builds and checks it against the quote"),

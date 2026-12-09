@@ -197,7 +197,7 @@ def ticketForm (i : PerpInput) (error : Option String) : String :=
   "<div class='launch-pair'>" ++ field "Confidence band" "maxConfBps" i.maxConfBps "bps" ++ field "Oldest price" "maxAgeSec" i.maxAgeSec "s" ++ "</div>" ++
   "<div class='launch-pair'>" ++ field "Borrow fee" "borrowBps" i.borrowBps "bps/h" ++ "</div>" ++
   "</div></details>" ++
-  "<p class='trade-note'>A paper position: BoundPerp is not deployed yet. Lean runs it through the same <code>step</code> its proofs are about, against an LP pool of the size you state.</p>" ++
+  "<p class='trade-note'>A paper position: Lean runs it through the same <code>step</code> its proofs are about, against an LP pool of the size you state. To open a real one on devnet, use <a class='text-link' href='#devnet'>Live on devnet</a>.</p>" ++
   s!"<button class='button-primary wide' type='submit'>Check with Lean {iArrow}</button>" ++
   (match error with | some e => s!"<p class='trade-error' role='alert'>{esc e}</p>" | none => "") ++ "</form>"
 
@@ -259,16 +259,16 @@ def marketSection (r : PerpResult) (audit : Option Json) : String :=
 /-- The on-chain program, as LiteSVM ran it and Lean replayed it. -/
 def perpProgramNote (report : Option Json) : String :=
   let body := match report with
-    | none => "<p>BoundPerp, the on-chain program, is written in Lean in <code>onchain/BoundPerp.lean</code>. Build and test it locally to see its report here. It is not deployed.</p>"
+    | none => "<p>BoundPerp, the on-chain program, is written in Lean in <code>onchain/BoundPerp.lean</code>. Build and test it locally to see its report here.</p>"
     | some r =>
       let n (k : String) : Nat := (natOf (r.getObjValD k)).getD 0
       let replay := str r "leanReplay"
       s!"<p>BoundPerp is written in Lean and compiled to a {commas (n "soBytes")} byte Solana program by lean-svm. In LiteSVM, against the real SPL Token program, a Pyth price account and the clock, it refused {n "refusedMarkets"} markets that break a rule. Then, while SOL wandered between {money (n "lowestPrice")} and {money (n "highestPrice")}, it ran {n "deposits"} deposits, {n "withdrawals"} withdrawals, {n "opens"} opens, {n "closes"} closes, {n "liquidations"} liquidations and {n "claims"} fee claims, and refused {n "refused"} instructions, {n "oracleRefusals"} of them on a stale, uncertain or partly verified price. The clock jumped hours ahead {n "clockJumps"} times, at a borrow fee of {n "borrowBps"} bps an hour, and the positions it settled left {money (n "borrowPaid")} of borrow fees in the pool. A stranger could not close a position, a liquidation could not pay anyone but its owner, an LP could not take more than their shares, and a price account Pyth does not own or another feed's was refused.</p>" ++
       (if replay.isEmpty then "" else s!"<p class='onchain-replay'><span class='turnstile'>⊢</span> {esc (replay.replace "Bound.Perp.step" "")}<code>Bound.Perp.step</code></p>") ++
-      s!"<dl class='onchain-stats'><div><dt>Open</dt><dd>≤ {commas (n "cuOpenMax")} CU</dd></div><div><dt>Close</dt><dd>≤ {commas (n "cuCloseMax")} CU</dd></div><div><dt>Liquidate</dt><dd>≤ {commas (n "cuLiquidateMax")} CU</dd></div><div><dt>Deposit</dt><dd>≤ {commas (n "cuDepositMax")} CU</dd></div><div><dt>Mainnet</dt><dd>Not deployed</dd></div></dl>"
+      s!"<dl class='onchain-stats'><div><dt>Open</dt><dd>≤ {commas (n "cuOpenMax")} CU</dd></div><div><dt>Close</dt><dd>≤ {commas (n "cuCloseMax")} CU</dd></div><div><dt>Liquidate</dt><dd>≤ {commas (n "cuLiquidateMax")} CU</dd></div><div><dt>Deposit</dt><dd>≤ {commas (n "cuDepositMax")} CU</dd></div><div><dt>Devnet</dt><dd><a class='text-link' href='#devnet'>Deployed</a></dd></div><div><dt>Mainnet</dt><dd>Not deployed</dd></div></dl>"
   s!"<div class='onchain-note'><h3>The program behind it</h3>{body}</div>"
 
-def perpsMain (result : Except String PerpResult) (input : PerpInput) (audit : Option Json) (report : Option Json := none) : String :=
+def perpsMain (result : Except String PerpResult) (input : PerpInput) (audit : Option Json) (report : Option Json := none) (devnet : String := "") : String :=
   let head := "<div class='content-section back-row'><a class='text-link' href='/'>← Bound</a></div>" ++
     "<section class='content-section' id='ticket'>" ++
     sectionHead "Perps whose rules are theorems" "An LP pool takes the other side of every position. Lean proves that the pool can always pay every open position its largest win, then runs your trade through the same step function, at a Pyth price it reads from Solana itself"
@@ -279,9 +279,9 @@ def perpsMain (result : Except String PerpResult) (input : PerpInput) (audit : O
     head ++ oracleCards r.market r.oracles r.input.market ++
     s!"<div class='launch-layout'>{ticketForm r.input none}{ticketGoal r}</div>" ++
     (if r.scenarios.isEmpty || !r.accepted then "" else s!"<div class='perp-position'>{positionFacts r}{scenarioTable r}</div>") ++
-    perpProgramNote report ++ "</section>" ++ marketSection r audit ++
+    perpProgramNote report ++ "</section>" ++ devnet ++ marketSection r audit ++
     "<section class='content-section' id='perp-limits'>" ++ sectionHead "What this is, and is not" "" ++
-    "<dl class='reality-list'><div class='reality-row'><dt>Paper positions</dt><dd>The proofs are about the model in <code>Bound/Perp.lean</code>, and this page runs that model. The on-chain program, BoundPerp, is tested against it in LiteSVM and replayed by Lean, not proven to follow it, and it is not deployed.</dd></div>" ++
+    "<dl class='reality-list'><div class='reality-row'><dt>Paper positions</dt><dd>The proofs are about the model in <code>Bound/Perp.lean</code>, and this page runs that model. The on-chain program, BoundPerp, is tested against it in LiteSVM and replayed by Lean, not proven to follow it. It runs on devnet, where its tokens have no value, and is not deployed to mainnet.</dd></div>" ++
     "<div class='reality-row'><dt>No funding rate</dt><dd>A position pays a fee to open and to close, and a borrow fee to the LPs while it is open. Longs and shorts pay each other nothing: the pool is the other side of both. A liquidator keeps only the position account's rent.</dd></div>" ++
     "<div class='reality-row'><dt>Oracle prices</dt><dd>Positions open and close at the Pyth price, with no price impact, as long as the price is verified, fresh and within the confidence band.</dd></div>" ++
     "<div class='reality-row'><dt>Capped wins</dt><dd>A position wins at most its cap times its collateral. The cap is what lets the pool reserve every win in advance.</dd></div></dl></section>"
