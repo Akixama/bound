@@ -1,0 +1,254 @@
+import Bound.Web.Devnet
+import Bound.Sign
+
+/-!
+# Bound's devnet deployer
+
+Deploys `onchain/build/bound_perp.so` to Solana devnet with the upgradeable loader, then opens one
+market on it. Everything is Lean: the keys, the transactions, the signatures and the checks.
+
+  cd lean; lake build deploy; cd ..
+  lean/.lake/build/bin/deploy
+
+Run it from the repository root. Its keys are devnet-only, in the Solana CLI's format. They live in
+`$BOUND_DEVNET_KEYS`, or else in `onchain/.devnet-keys/`, which git ignores. A program that is deployed
+is not deployed again, and a market that exists is not made again. What it made goes to `onchain/devnet.json`.
+
+The market: Circle's devnet USDC as collateral, Pyth's sponsored SOL/USD account, and the perps page's
+default rules, which Lean checks are `Valid` before anything is sent.
+-/
+
+open Lean Bound Bound.Web Bound.Perp Bound.Html
+
+def loader : String := "BPFLoaderUpgradeab1e11111111111111111111111"
+def rentSysvar : String := "SysvarRent111111111111111111111111111111111"
+def clockSysvar : String := "SysvarC1ock11111111111111111111111111111111"
+def devnetUsdc : String := "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+def pythSol : String := "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
+def solFeed : String := "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d"
+
+/-- The perps page's default market. -/
+def rules : Market :=
+  { maxLeverage := 20, maintenanceBps := 250, feeBps := 6, maxProfit := 5, maxConfBps := 100, maxAgeSec := 60, borrowBps := 1 }
+
+def ruleList : List Nat :=
+  [rules.maxLeverage, rules.maintenanceBps, rules.feeBps, rules.maxProfit, rules.maxConfBps, rules.maxAgeSec, rules.borrowBps]
+
+def marketSize : Nat := 280
+def chunk : Nat := 900
+
+/-! ## Keys -/
+
+structure Key where
+  seed : Array UInt8
+  pub : Pubkey
+
+def Key.address (k : Key) : String := base58Encode k.pub
+
+def newKey : IO Key := do
+  let seed := (← IO.getRandomBytes 32).data
+  return ⟨seed, edPublic seed⟩
+
+def keysDir : IO System.FilePath := do
+  match ← IO.getEnv "BOUND_DEVNET_KEYS" with
+  | some d => if d.isEmpty then pure "onchain/.devnet-keys" else pure d
+  | none => pure "onchain/.devnet-keys"
+
+/-- A key from `<keys>/<name>.json`, 64 bytes as the Solana CLI writes them, made the first time it is asked for.
+    Lean checks that the public half is the one its seed gives. -/
+def keypair (name : String) : IO Key := do
+  let dir ← keysDir
+  let path := dir / s!"{name}.json"
+  if ← path.pathExists then
+    let j ← IO.ofExcept (Json.parse (← IO.FS.readFile path))
+    let bytes := ((arr j).filterMap natOf).map (·.toUInt8)
+    unless bytes.size == 64 do throw <| IO.userError s!"{path} is not a 64-byte keypair"
+    let k : Key := ⟨bytes.extract 0 32, edPublic (bytes.extract 0 32)⟩
+    unless k.pub == bytes.extract 32 64 do throw <| IO.userError s!"{path}: the public key is not the one its seed gives"
+    return k
+  IO.FS.createDirAll dir
+  let k ← newKey
+  IO.FS.writeFile path (toJson ((k.seed ++ k.pub).toList.map (·.toNat))).compress
+  return k
+
+/-! ## Devnet -/
+
+def transient (e : IO.Error) : Bool :=
+  let m := toString e
+  m.startsWith "Could not reach" || (m.splitOn "Upstream returned").length > 1 || (m.splitOn "not JSON").length > 1
+
+/-- One RPC call, tried again when the network, not the node, failed. -/
+partial def call (method : String) (params : Json) (attempt : Nat := 0) : IO Json := do
+  try drpc method params
+  catch e =>
+    if attempt < 3 && transient e then
+      IO.sleep (2000 * (attempt + 1)).toUInt32
+      call method params (attempt + 1)
+    else throw e
+
+def balance (key : String) : IO Nat := do
+  let r ← call "getBalance" (Json.arr #[key, Json.mkObj [("commitment", "confirmed")]])
+  return (natOf (r.getObjValD "value")).getD 0
+
+def rent (space : Nat) : IO Nat := do
+  return (natOf (← call "getMinimumBalanceForRentExemption" (Json.arr #[space]))).getD 0
+
+/-- The account as devnet reports it, or `null`. -/
+def accountInfo (key : String) : IO Json := do
+  let r ← call "getAccountInfo" (Json.arr #[key, Json.mkObj [("encoding", "base64"), ("commitment", "confirmed")]])
+  return r.getObjValD "value"
+
+def accountData (key : String) : IO (Array UInt8) := do
+  let some a := accountOf (← accountInfo key) | throw <| IO.userError s!"{key} does not exist on devnet"
+  return a.data
+
+def confirm (sig : String) : IO Unit := do
+  for _ in [0:90] do
+    let r ← call "getSignatureStatuses" (Json.arr #[Json.arr #[sig]])
+    let s := (arr (r.getObjValD "value"))[0]?.getD Json.null
+    if !s.isNull then
+      if !(s.getObjValD "err").isNull then throw <| IO.userError s!"{sig} failed: {(s.getObjValD "err").compress}"
+      let c := str s "confirmationStatus"
+      if c == "confirmed" || c == "finalized" then return
+    IO.sleep 800
+  throw <| IO.userError s!"{sig} was not confirmed in time"
+
+/-- Compile, sign, send and confirm one transaction. The first key pays; every signer the message names
+    must be among `keys`. -/
+def send (keys : List Key) (ixs : List Ix) : IO String := do
+  let bh ← call "getLatestBlockhash" (Json.arr #[Json.mkObj [("commitment", "confirmed")]])
+  let some hash := base58Decode32 (str (bh.getObjValD "value") "blockhash") | throw <| IO.userError "Devnet returned no blockhash"
+  let some payer := keys.head? | throw <| IO.userError "No payer"
+  let msg := compileMessage payer.pub ixs hash
+  let some m := parseMessage msg | throw <| IO.userError "Lean could not read back the message it compiled"
+  let mut sigs : Array UInt8 := #[]
+  for signer in (m.keys.extract 0 m.numSigners).toList do
+    let some k := keys.find? (·.pub == signer) | throw <| IO.userError s!"No key for signer {base58Encode signer}"
+    sigs := sigs ++ edSign k.seed msg
+  let wire := compactU16 m.numSigners ++ sigs ++ msg
+  if wire.size > 1232 then throw <| IO.userError s!"Transaction too large: {wire.size} bytes"
+  let r ← call "sendTransaction" (Json.arr #[base64Encode wire, Json.mkObj [("encoding", "base64"), ("preflightCommitment", "confirmed")]])
+  let sig := r.getStr?.toOption.getD ""
+  confirm sig
+  return sig
+
+/-! ## Instructions -/
+
+def createAccount (payer new_ : Pubkey) (lamports space : Nat) (owner : Pubkey) : IO Ix := do
+  return { program := ← keyOf systemProgram, accounts := [signerW payer, signerW new_],
+           data := leBytes 0 4 ++ leBytes lamports 8 ++ leBytes space 8 ++ owner }
+
+def computeLimit (units : Nat) : IO Ix := do
+  return { program := ← keyOf computeBudgetProgram, accounts := [], data := #[2] ++ leBytes units 4 }
+
+def say (s : String) : IO Unit := IO.println s
+
+/-- A JSON object, one field a line in the order given. A string that is itself an object, as
+    `jsonObject` writes it, goes in as it is. -/
+def jsonObject (fields : List (String × Json)) (indent : String := "  ") : String :=
+  let value (v : Json) : String := match v with
+    | .str t => if t.startsWith "{" then t else v.compress
+    | _ => v.compress
+  "{\n" ++ ",\n".intercalate (fields.map fun (k, v) => indent ++ (Json.str k).compress ++ ": " ++ value v) ++
+    "\n" ++ (indent.drop 2).toString ++ "}"
+
+/-! ## The run -/
+
+def main : IO UInt32 := do
+  unless (validChecks rules).all id do
+    IO.eprintln "The market's rules are not Valid"; return 1
+  let soPath : System.FilePath := "onchain/build/bound_perp.so"
+  unless ← soPath.pathExists do
+    IO.eprintln "onchain/build/bound_perp.so is missing: run onchain/check.sh from the repository root first"; return 1
+  let so := (← IO.FS.readBinFile soPath).data
+  let payer ← keypair "payer"
+  let program ← keypair "bound_perp-program"
+  let market ← keypair "bound_perp-market"
+  let vault ← keypair "bound_perp-vault"
+  let me := payer.pub
+  let ldr ← keyOf loader
+  let token ← keyOf tokenProgram
+  let usdc ← keyOf devnetUsdc
+  say s!"deployer (devnet only) {payer.address}"
+  say s!"program                {program.address}"
+
+  -- 1. Devnet SOL, when the deployer is short of it
+  let mut lamports ← balance payer.address
+  if lamports < 1000000000 then
+    try
+      let r ← call "requestAirdrop" (Json.arr #[payer.address, (2000000000 : Nat)])
+      confirm (r.getStr?.toOption.getD "")
+      lamports ← balance payer.address
+    catch e =>
+      IO.eprintln s!"The devnet faucet refused: {e}\nSend devnet SOL to {payer.address} (for example from faucet.solana.com) and run this again."
+      return 2
+  say s!"balance                {decimal lamports 9 4} SOL"
+
+  -- 2. The program, through a buffer, with room to grow to twice its size
+  let some (programData, _) := findProgramAddress [program.pub] ldr | throw <| IO.userError "No ProgramData address"
+  let mut deployTx := ""
+  if !(← accountInfo program.address).isNull then
+    say "program already deployed; leaving it as it is"
+  else
+    let buffer ← newKey
+    let space := 37 + so.size
+    let initBuffer : Ix := { program := ldr, accounts := [metaW buffer.pub, metaR me], data := leBytes 0 4 }
+    let sig ← send [payer, buffer] [← createAccount me buffer.pub (← rent space) space ldr, initBuffer]
+    say s!"buffer {buffer.address} ({sig})"
+    let stdout ← IO.getStdout
+    for n in [0:(so.size + chunk - 1) / chunk] do
+      let part := so.extract (n * chunk) (n * chunk + chunk)
+      let write : Ix := { program := ldr, accounts := [metaW buffer.pub, signerW me], data := leBytes 1 4 ++ leBytes (n * chunk) 4 ++ leBytes part.size 8 ++ part }
+      let _ ← send [payer] [write]
+      stdout.putStr s!"\rwrote {n * chunk + part.size} of {so.size} bytes"
+      stdout.flush
+    say ""
+    let sysvars := [metaR (← keyOf rentSysvar), metaR (← keyOf clockSysvar), metaR (← keyOf systemProgram)]
+    let accounts := [signerW me, metaW programData, metaW program.pub, metaW buffer.pub] ++ sysvars ++ [signerW me]
+    let deploy : Ix := { program := ldr, accounts := accounts, data := leBytes 2 4 ++ leBytes (2 * so.size) 8 }
+    deployTx ← send [payer, program] [← computeLimit 400000, ← createAccount me program.pub (← rent 36) 36 ldr, deploy]
+    say s!"deployed ({deployTx})"
+  let info ← accountInfo program.address
+  unless (info.getObjValAs? Bool "executable").toOption == some true do
+    IO.eprintln "The program account is not executable"; return 1
+  -- ProgramData is 45 bytes of header, then the program
+  let onChain ← accountData (base58Encode programData)
+  unless onChain.extract 45 (45 + so.size) == so do
+    IO.eprintln "The program on devnet is not build/bound_perp.so"; return 1
+  say "on chain: executable, and its bytes are build/bound_perp.so"
+
+  -- 3. One market: devnet USDC, Pyth SOL/USD, the page's default rules
+  let some (pda, bump) := findProgramAddress ["bprp".toUTF8.data, market.pub] program.pub | throw <| IO.userError "No market PDA"
+  let feed := (ofHex solFeed).getD #[]
+  let mut marketTx := ""
+  if !(← accountInfo market.address).isNull then
+    say "market already exists"
+  else
+    -- InitializeAccount3: the vault belongs to the market's PDA
+    let initVault : Ix := { program := token, accounts := [metaW vault.pub, metaR usdc], data := #[18] ++ pda }
+    let initData := #[0, bump.toUInt8] ++ feed ++ ruleList.foldl (fun acc v => acc ++ leBytes v 8) #[]
+    let initMarket : Ix := { program := program.pub, accounts := [signerW me, metaW market.pub, metaR pda, metaR usdc, metaR vault.pub, metaR token], data := initData }
+    let createMarket ← createAccount me market.pub (← rent marketSize) marketSize program.pub
+    let createVault ← createAccount me vault.pub (← rent 165) 165 token
+    marketTx ← send [payer, market, vault] [createMarket, createVault, initVault, initMarket]
+    say s!"market {market.address} ({marketTx})"
+  let m ← accountData market.address
+  let some live := decodeMarket m | do IO.eprintln "The market on devnet could not be decoded"; return 1
+  unless live.rules == rules && live.feed == solFeed && live.mint == devnetUsdc && live.pda == base58Encode pda do
+    IO.eprintln "The market on devnet does not have the rules it was made with"; return 1
+  say s!"market on chain: initialized, SOL/USD, rules {ruleList}"
+
+  -- 4. The record the perps page reads; the first run's transactions are kept
+  let path : System.FilePath := "onchain/devnet.json"
+  let old ← if ← path.pathExists then pure ((Json.parse (← IO.FS.readFile path)).toOption.getD Json.null) else pure Json.null
+  let ruleJson : List (String × Json) := [("maxLeverage", rules.maxLeverage), ("maintenanceBps", rules.maintenanceBps), ("feeBps", rules.feeBps), ("maxProfit", rules.maxProfit), ("maxConfBps", rules.maxConfBps), ("maxAgeSec", rules.maxAgeSec), ("borrowBps", rules.borrowBps)]
+  let keep (k fresh : String) : Json := if fresh.isEmpty then old.getObjValD k else fresh
+  let record : List (String × Json) := [("cluster", "devnet"), ("programId", program.address), ("programData", base58Encode programData),
+    ("upgradeAuthority", payer.address), ("soSha256", toHex (sha256 so)), ("soBytes", so.size),
+    ("market", market.address), ("marketPda", base58Encode pda), ("vault", vault.address), ("mint", devnetUsdc),
+    ("pyth", pythSol), ("feed", solFeed),
+    ("rules", .str (jsonObject ruleJson "    ")),
+    ("deployTx", keep "deployTx" deployTx), ("marketTx", keep "marketTx" marketTx)]
+  IO.FS.writeFile path (jsonObject record ++ "\n")
+  say "wrote onchain/devnet.json"
+  return 0

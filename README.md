@@ -30,7 +30,14 @@ The on-chain programs have their own check (Lean, Rust 1.97.1, lean-svm cloned i
 sh onchain/check.sh
 ```
 
-To deploy your own BoundPerp to devnet, build it with `onchain/check.sh`, then run `cargo run --release --bin deploy` in `onchain/test`. It makes devnet-only keys in `onchain/.devnet-keys/`, which git ignores, or in `BOUND_DEVNET_KEYS` if you set it. It asks you to fund the deploy key with about 1 devnet SOL, then writes `onchain/devnet.json`, which the page reads.
+To deploy your own BoundPerp to devnet, build it with `onchain/check.sh`, then build and run the Lean deployer from the repository root:
+
+```powershell
+cd lean; lake build deploy; cd ..
+lean/.lake/build/bin/deploy
+```
+
+It makes devnet-only keys in `onchain/.devnet-keys/`, which git ignores, or in `BOUND_DEVNET_KEYS` if you set it. If the deploy key has too little devnet SOL, it asks you to send about 1 SOL to it. It writes `onchain/devnet.json`, which the page reads.
 
 ## The launchpad
 
@@ -138,7 +145,7 @@ The Perps page (`/perps`) runs a ticket for SOL or BTC through `step` at the liv
 
 ### On devnet
 
-BoundPerp is deployed on Solana devnet as [`6LSKbu3hrC8unQ9UkmZmAAkkc3BeFeeKHv6mwYwpKGvG`](https://explorer.solana.com/address/6LSKbu3hrC8unQ9UkmZmAAkkc3BeFeeKHv6mwYwpKGvG?cluster=devnet), with one SOL market, [`B8Yy88pPu4J5fWuPcrBzhGdyDyS1nbapCCE3KyYzSFu9`](https://explorer.solana.com/address/B8Yy88pPu4J5fWuPcrBzhGdyDyS1nbapCCE3KyYzSFu9?cluster=devnet). It uses Circle's devnet USDC, Pyth's sponsored SOL price account on devnet, and the page's default rules. `onchain/devnet.json` records every address. `onchain/test/src/bin/deploy.rs` deployed it through the upgradeable loader, checked that the bytes on devnet are `build/bound_perp.so`, and read the market back. It runs again safely: it never deploys twice or makes a second market. Devnet tokens have no value, and the upgrade authority is a devnet-only key.
+BoundPerp is deployed on Solana devnet as [`6LSKbu3hrC8unQ9UkmZmAAkkc3BeFeeKHv6mwYwpKGvG`](https://explorer.solana.com/address/6LSKbu3hrC8unQ9UkmZmAAkkc3BeFeeKHv6mwYwpKGvG?cluster=devnet), with one SOL market, [`B8Yy88pPu4J5fWuPcrBzhGdyDyS1nbapCCE3KyYzSFu9`](https://explorer.solana.com/address/B8Yy88pPu4J5fWuPcrBzhGdyDyS1nbapCCE3KyYzSFu9?cluster=devnet). It uses Circle's devnet USDC, Pyth's sponsored SOL price account on devnet, and the page's default rules. `onchain/devnet.json` records every address. `lean/Deploy.lean` deploys it through the upgradeable loader, checks that the bytes on devnet are `build/bound_perp.so`, and reads the market back. It is all Lean: the keys, the transactions and the signatures, with SHA-512 and Ed25519 in `lean/Bound/Sign.lean`, checked against the RFC 8032 test vectors on every build. Lean also checks that the market's rules are `Valid` before it sends anything. It runs again safely: it never deploys twice or makes a second market. Devnet tokens have no value, and the upgrade authority is a devnet-only key.
 
 The Perps page has a Live on devnet section. On every load, Lean reads these from devnet and decodes the bytes itself:
 - the program and its ProgramData
@@ -191,17 +198,17 @@ The server uses Lean's own `Std.Http`. The pages need no script: search, sorting
 
 ## Lean share
 
-Measured on 2026-12-09, after the devnet deployment, over handwritten source, counting non-blank lines and excluding dependencies and build output:
+Measured on 2026-12-09, after the deployer moved to Lean, over handwritten source, counting non-blank lines and excluding dependencies and build output:
 
 | Language | Files | Lines | Share |
 | --- | --- | --- | --- |
-| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 5,478 | 72% |
-| Rust | `onchain/test/src/` (the two LiteSVM tests and the devnet deployer) | 1,407 | 19% |
+| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 5,810 | 76% |
+| Rust | `onchain/test/src/` (the two LiteSVM tests) | 1,105 | 15% |
 | CSS | `static/styles.css` | 572 | 8% |
 | JavaScript | `static/wallet.js` | 108 | 1% |
 | Shell | `onchain/check.sh` | 15 | 0.2% |
 
-Excluding styling, Lean is 78% of the code; by bytes, as GitHub counts, it is 74%. The share fell from 79% because LiteSVM, which runs the programs against the real SPL Token program, is driven from Rust, and so is the one-time devnet deployer. The transactions the page builds for your wallet are compiled in Lean. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
+Excluding styling, Lean is 83% of the code; by bytes, as GitHub counts, it is 78%. The Rust that remains drives LiteSVM, which runs the programs against the real SPL Token program. The devnet deployer and the transactions the page builds for your wallet are Lean. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
 
 ## Next
 

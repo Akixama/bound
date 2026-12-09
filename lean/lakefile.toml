@@ -10,3 +10,8 @@ globs = ["Bound.+"]
 [[lean_exe]]
 name = "bound"
 root = "Serve"
+
+# The devnet deployer: `lake build deploy`, then run `.lake/build/bin/deploy` from the repository root.
+[[lean_exe]]
+name = "deploy"
+root = "Deploy"
