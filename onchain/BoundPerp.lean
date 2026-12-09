@@ -13,7 +13,7 @@ carries the market's feed, then reads the price exactly as `Bound.Perp.PythPrice
 Instructions (tag = ix[0]):
   0 InitMarket  [authority S, market W, pda, mint, vault, tokenProgram]
                 bump u8 · feedId [32] · maxLeverage u64 · maintenanceBps u64 · feeBps u64 · maxProfit u64
-                · maxConfBps u64 · maxAgeSec u64
+                · maxConfBps u64 · maxAgeSec u64 · borrowBps u64
   1 Deposit     [lp S, market W, lpAccount W, lpTokens W, vault W, mint, tokenProgram]        amount u64
   2 Withdraw    [lp S, market W, lpAccount W, lpTokens W, vault W, pda, mint, tokenProgram]   shares u64
   3 Open        [trader S, market W, position W, traderTokens W, vault W, mint, tokenProgram, pyth]
@@ -22,13 +22,13 @@ Instructions (tag = ix[0]):
   5 Liquidate   [anyone S W, market W, position W, ownerTokens W, vault W, pda, mint, tokenProgram, pyth]
   6 Claim       [authority S, market W, authorityTokens W, vault W, pda, mint, tokenProgram]
 
-Market account (272 bytes):
+Market account (280 bytes):
   [0] initialized  [1] bump  [2] decimals
   [8..40] authority  [40..72] mint  [72..104] vault  [104..136] Pyth feed id  [136..168] pda ("bprp", market, bump)
   168 maxLeverage · 176 maintenanceBps · 184 feeBps · 192 maxProfit · 200 maxConfBps · 208 maxAgeSec
-  216 vault · 224 pool · 232 shares · 240 fees · 248 collateral · 256 reserved · 264 open positions
-Position account (104 bytes): [0] initialized [1] long [8..40] market [40..72] owner
-  72 size · 80 entry · 88 collateral · 96 reserve
+  216 vault · 224 pool · 232 shares · 240 fees · 248 collateral · 256 reserved · 264 open positions · 272 borrowBps
+Position account (112 bytes): [0] initialized [1] long [8..40] market [40..72] owner
+  72 size · 80 entry · 88 collateral · 96 reserve · 104 opened at (unix seconds)
 LP account (80 bytes): [0] initialized [8..40] market [40..72] owner · 72 shares
 -/
 import LeanSVM
@@ -62,7 +62,8 @@ private abbrev mFees      : UInt64 := 240
 private abbrev mColl      : UInt64 := 248
 private abbrev mReserved  : UInt64 := 256
 private abbrev mOpen      : UInt64 := 264
-private abbrev mSize      : UInt64 := 272
+private abbrev mBorrow    : UInt64 := 272
+private abbrev mSize      : UInt64 := 280
 
 private abbrev pInit   : UInt64 := 0
 private abbrev pLong   : UInt64 := 1
@@ -72,7 +73,8 @@ private abbrev pSz     : UInt64 := 72
 private abbrev pEntry  : UInt64 := 80
 private abbrev pColl   : UInt64 := 88
 private abbrev pRes    : UInt64 := 96
-private abbrev pSize   : UInt64 := 104
+private abbrev pOpened : UInt64 := 104
+private abbrev pSize   : UInt64 := 112
 
 private abbrev lInit   : UInt64 := 0
 private abbrev lMarket : UInt64 := 8
@@ -84,6 +86,9 @@ private abbrev lSize   : UInt64 := 80
 private abbrev unit : UInt64 := 1000000000
 /-- The most a trade pays in fees, as `Bound.Perp.maxFeeBps`. -/
 private abbrev maxFeeBps : UInt64 := 100
+/-- The highest borrow fee, as `Bound.Perp.maxBorrowBps`, and its denominator `Bound.Perp.borrowScale`. -/
+private abbrev maxBorrowBps : UInt64 := 10
+private abbrev borrowScale : UInt64 := 36000000
 
 /-- Pyth's receiver program `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`, as four little-endian words. -/
 private abbrev recvW0 : UInt64 := 0x48a6f752bbfab70c
@@ -135,7 +140,7 @@ decreasing_by
     else
       return x / d
 
-/-- Read the oracle a trade sees, as `Bound.Perp.PythPrice.oracle`, into `out`: price, confidence, age. -/
+/-- Read the oracle a trade sees, as `Bound.Perp.PythPrice.oracle`, into `out`: price, confidence, age, clock. -/
 @[noinline] private def readOracle (market pyth : AccountView) (out : Ptr) : SolanaM Unit := do
   let k := AccountView.ownerPtr pyth
   let w0 ← loadU64 k 0
@@ -168,6 +173,8 @@ decreasing_by
   storeU64 out 0 price
   storeU64 out 8 confMicro
   storeU64 out 16 age
+  -- The clock as a whole number of seconds: a time before 1970 counts as zero
+  storeU64 out 24 (if now >= 0x8000000000000000 then 0 else now)
 
 /-- `Bound.Perp.Oracle.ok`: positive, within the confidence band, young enough. -/
 @[noinline] private def oracleOk (market : AccountView) (out : Ptr) : SolanaM Bool := do
@@ -192,6 +199,18 @@ decreasing_by
   let top ← checkedAdd64 col capped
   return (if top >= loss then top - loss else 0)
 
+/-- `Bound.Perp.Position.worth`: the value less the borrow fee for the time held, never below zero. -/
+@[noinline] private def worthAt (market position : AccountView) (value now : UInt64) : SolanaM UInt64 := do
+  let size   ← AccountView.readDataU64 position pSz
+  let entry  ← AccountView.readDataU64 position pEntry
+  let opened ← AccountView.readDataU64 position pOpened
+  let rate   ← AccountView.readDataU64 market mBorrow
+  let nEntry ← mulDiv64 size entry unit
+  let held : UInt64 := if now >= opened then now - opened else 0
+  let perScale ← checkedMul64 rate held
+  let borrow ← mulDiv64 nEntry perScale borrowScale
+  return (if value >= borrow then value - borrow else 0)
+
 /-- The market account is this program's, the right size and initialized. -/
 @[inline] private def requireMarket (market : AccountView) (progId : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isWritable market) Err.invalidAccountData
@@ -213,7 +232,7 @@ decreasing_by
   SolanaM.require (← pubkeyEq (AccountView.dataPtr position + pMarket) (AccountView.keyPtr market)) Err.invalidAccountData
 
 @[noinline] private def handleInit (a0 : AccountView) (progId ixPtr : Ptr) (ixLen : UInt64) : SolanaM Unit := do
-  SolanaM.require (ixLen >= 82) Err.invalidInstructionData
+  SolanaM.require (ixLen >= 90) Err.invalidInstructionData
   let authority := a0
   let market  ← AccountView.nextCursor authority
   let pdaAuth ← AccountView.nextCursor market
@@ -234,10 +253,12 @@ decreasing_by
   let profit  ← loadU64 ixPtr 58
   let band    ← loadU64 ixPtr 66
   let maxAge  ← loadU64 ixPtr 74
+  let borrow  ← loadU64 ixPtr 82
   -- `Bound.Perp.Market.Valid`, condition by condition
   SolanaM.require (maxLev >= 1 && maxLev <= 100 && fee <= maxFeeBps && maint > 0 && maint <= 10000) errMarket
   SolanaM.require (maint * maxLev < 10000) errMarket
   SolanaM.require (profit >= 1 && profit <= 100 && band <= 1000 && maxAge > 0 && maxAge <= 300) errMarket
+  SolanaM.require (borrow <= maxBorrowBps) errMarket
 
   -- The PDA is the market's: ["bprp", market, bump]
   let pdaBuf ← stackAlloc 104
@@ -276,6 +297,7 @@ decreasing_by
   AccountView.writeDataU64 market mMaxProfit profit
   AccountView.writeDataU64 market mMaxConf band
   AccountView.writeDataU64 market mMaxAge maxAge
+  AccountView.writeDataU64 market mBorrow borrow
 
 @[noinline] private def handleDeposit (a0 : AccountView) (progId ixPtr : Ptr) (ixLen : UInt64) : SolanaM Unit := do
   SolanaM.require (ixLen >= 9) Err.invalidInstructionData
@@ -389,7 +411,7 @@ decreasing_by
   let long : UInt64 := if longByte == 1 then 1 else 0
   let size ← loadU64 ixPtr 2
   let c    ← loadU64 ixPtr 10
-  let orc ← stackAlloc 24
+  let orc ← stackAlloc 32
   readOracle market pyth orc
   let ok ← oracleOk market orc
   let price ← loadU64 orc 0
@@ -431,8 +453,9 @@ decreasing_by
   AccountView.writeDataU64 position pEntry price
   AccountView.writeDataU64 position pColl col
   AccountView.writeDataU64 position pRes reserve
+  AccountView.writeDataU64 position pOpened (← loadU64 orc 24)
 
-/-- `Bound.Perp.settle`: the pool takes the collateral and pays the value less the close fee to `dest`.
+/-- `Bound.Perp.settle`: the pool takes the collateral and pays what the position is worth less the close fee to `dest`.
     The position account is closed and its rent goes to `closer`. -/
 @[noinline] private def settle (market position closer dest vault pdaAuth mint tokProg : AccountView) (price value : UInt64) :
     SolanaM Unit := do
@@ -492,7 +515,7 @@ decreasing_by
   let pyth     ← AccountView.nextCursor tokProg
   SolanaM.require (← AccountView.isSigner trader) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable trader) Err.invalidAccountData
-  let orc ← stackAlloc 24
+  let orc ← stackAlloc 32
   let ok ← prepareSettle market position pyth vault pdaAuth mint tokProg progId orc
   SolanaM.require (← pubkeyEq (AccountView.dataPtr position + pOwner) (AccountView.keyPtr trader)) Err.invalidArgument
   -- `Bound.Perp.step (.close i o)`: any good oracle price
@@ -501,7 +524,8 @@ decreasing_by
   let long  ← AccountView.readDataU8 position pLong
   let value ← valueAt long.toUInt64 (← AccountView.readDataU64 position pSz) (← AccountView.readDataU64 position pEntry)
     (← AccountView.readDataU64 position pColl) (← AccountView.readDataU64 position pRes) price
-  settle market position trader tokens vault pdaAuth mint tokProg price value
+  let worth ← worthAt market position value (← loadU64 orc 24)
+  settle market position trader tokens vault pdaAuth mint tokProg price worth
 
 @[noinline] private def handleLiquidate (a0 : AccountView) (progId : Ptr) : SolanaM Unit := do
   let liquidator := a0
@@ -515,7 +539,7 @@ decreasing_by
   let pyth     ← AccountView.nextCursor tokProg
   SolanaM.require (← AccountView.isSigner liquidator) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable liquidator) Err.invalidAccountData
-  let orc ← stackAlloc 24
+  let orc ← stackAlloc 32
   let ok ← prepareSettle market position pyth vault pdaAuth mint tokProg progId orc
   -- What the position is worth goes to its owner's token account, as a close would pay
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr ownerTok) (AccountView.keyPtr tokProg)) Err.illegalOwner
@@ -527,13 +551,14 @@ decreasing_by
   let size  ← AccountView.readDataU64 position pSz
   let value ← valueAt long.toUInt64 size (← AccountView.readDataU64 position pEntry)
     (← AccountView.readDataU64 position pColl) (← AccountView.readDataU64 position pRes) price
-  -- `Bound.Perp.Position.liquidatable`: value * 10000 < notional * maintenanceBps,
-  -- which on whole numbers is value < ⌈notional * maintenanceBps / 10000⌉
+  let worth ← worthAt market position value (← loadU64 orc 24)
+  -- `Bound.Perp.Position.liquidatable`: worth * 10000 < notional * maintenanceBps,
+  -- which on whole numbers is worth < ⌈notional * maintenanceBps / 10000⌉
   let nNow ← mulDiv64 size price unit
   let maint ← AccountView.readDataU64 market mMaint
   let margin ← mulDiv64Ceil nNow maint 10000
-  SolanaM.require (value < margin) errHealthy
-  settle market position liquidator ownerTok vault pdaAuth mint tokProg price value
+  SolanaM.require (worth < margin) errHealthy
+  settle market position liquidator ownerTok vault pdaAuth mint tokProg price worth
 
 @[noinline] private def handleClaim (a0 : AccountView) (progId : Ptr) : SolanaM Unit := do
   let authority := a0

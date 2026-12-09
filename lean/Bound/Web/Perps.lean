@@ -62,6 +62,7 @@ structure PerpInput where
   maxProfit : String := "5"
   maxConfBps : String := "100"
   maxAgeSec : String := "60"
+  borrowBps : String := "1"
   deriving Inhabited
 
 /-- One price the position could close at. -/
@@ -94,6 +95,9 @@ structure PerpResult where
   liq : Nat
   /-- Lean's own check of the liquidation price: liquidatable there, and not one micro-dollar past it. -/
   liqExact : Bool
+  /-- The borrow fee for a day held, and the liquidation price after it. -/
+  borrowDay : Nat
+  liqDay : Nat
   cap : Nat
   scenarios : List Scenario
 
@@ -104,7 +108,7 @@ open Bound.Perp
 /-- A perpetual market on Bound. -/
 def market : Market :=
   \{ maxLeverage := {m.maxLeverage}, maintenanceBps := {m.maintenanceBps}, feeBps := {m.feeBps},
-    maxProfit := {m.maxProfit}, maxConfBps := {m.maxConfBps}, maxAgeSec := {m.maxAgeSec} }
+    maxProfit := {m.maxProfit}, maxConfBps := {m.maxConfBps}, maxAgeSec := {m.maxAgeSec}, borrowBps := {m.borrowBps} }
 
 /-- Lean works out that the parameters are stated well. -/
 theorem stated : market.Valid := by decide
@@ -119,7 +123,7 @@ def perpCheck (i : PerpInput) : IO PerpResult := do
   let n (s : String) (d cap : Nat) (what : String) : IO Nat := match parseScaled s d with
     | .ok v => if v ≤ cap then pure v else throw <| IO.userError s!"{what} is too large"
     | .error e => throw <| IO.userError s!"{what}: {e}"
-  let m : Market := { maxLeverage := ← n i.maxLeverage 0 1000000 "Max leverage", maintenanceBps := ← n i.maintenanceBps 0 1000000 "Maintenance margin", feeBps := ← n i.feeBps 0 1000000 "Fee", maxProfit := ← n i.maxProfit 0 1000000 "Profit cap", maxConfBps := ← n i.maxConfBps 0 1000000 "Confidence band", maxAgeSec := ← n i.maxAgeSec 0 1000000 "Oldest price" }
+  let m : Market := { maxLeverage := ← n i.maxLeverage 0 1000000 "Max leverage", maintenanceBps := ← n i.maintenanceBps 0 1000000 "Maintenance margin", feeBps := ← n i.feeBps 0 1000000 "Fee", maxProfit := ← n i.maxProfit 0 1000000 "Profit cap", maxConfBps := ← n i.maxConfBps 0 1000000 "Confidence band", maxAgeSec := ← n i.maxAgeSec 0 1000000 "Oldest price", borrowBps := ← n i.borrowBps 0 1000000 "Borrow fee" }
   let collateral ← n i.collateral 6 1000000000000000 "Collateral"
   let leverage ← n i.leverage 0 1000 "Leverage"
   let pool ← n i.pool 6 1000000000000000000 "Pool"
@@ -130,20 +134,21 @@ def perpCheck (i : PerpInput) : IO PerpResult := do
   let (certified, axioms, output) ← if valid then compileCertificate source else pure (false, [], "")
   let oracles ← readOracles
   let chosen := (oracles.find? (·.1.symbol == input.market)).bind (·.2.toOption)
-  let o : Oracle := (chosen.map (·.oracle)).getD ⟨0, 0, 0⟩
+  let o : Oracle := (chosen.map (·.oracle)).getD ⟨0, 0, 0, 0⟩
   let price := o.price
   let s0 := apply m start (.deposit pool)
   let size := if price == 0 then 0 else sizeFor m collateral leverage price
-  let q := opened m long size collateral price
+  let q := opened m long size collateral price o.now
   let liq := liquidationPrice m q
   let next := if long then liq + 1 else liq - 1
-  let point (lbl : String) (p : Nat) : Scenario := { label := lbl, price := p, value := q.value p, payout := payout m q p, liquidatable := q.liquidatable m p }
+  let day := o.now + 86400
+  let point (lbl : String) (p : Nat) : Scenario := { label := lbl, price := p, value := q.value p, payout := payout m q p o.now, liquidatable := q.liquidatable m p o.now }
   let moves : List Int := [-20, -10, -5, -2, 0, 2, 5, 10, 20]
   let marks := moves.map fun pct => point (if pct == 0 then "Entry" else if pct > 0 then s!"+{pct}%" else s!"{pct}%") (((price : Int) * (100 + pct)).toNat / 100)
   let cap := capPrice q
   let extra := (if 0 < liq ∧ liq < 4 * price then [point "Liquidation" liq] else []) ++ (if 0 < cap then [point "Win cap" cap] else [])
   let scenarios := if price == 0 then [] else (marks ++ extra).toArray.qsort (fun a b => a.price < b.price) |>.toList
-  return { input, market := m, checks := validChecks m, valid, certified, axioms, certificate := source, output, oracles, chosen, long, collateral, leverage, pool, size, opens := openChecks m s0 long size collateral o, accepted := valid && (step m s0 (.openPosition long size collateral o)).isSome, position := q, liq, liqExact := q.liquidatable m liq && !q.liquidatable m next, cap, scenarios }
+  return { input, market := m, checks := validChecks m, valid, certified, axioms, certificate := source, output, oracles, chosen, long, collateral, leverage, pool, size, opens := openChecks m s0 long size collateral o, accepted := valid && (step m s0 (.openPosition long size collateral o)).isSome, position := q, liq, liqExact := q.liquidatable m liq o.now && !q.liquidatable m next o.now, borrowDay := q.borrow m day, liqDay := liquidationPrice m q day, cap, scenarios }
 
 /-! ## The page -/
 
@@ -154,7 +159,8 @@ def perpConditions : List (String × String) :=
    ("Fee at most 1%", "m.feeBps ≤ maxFeeBps"), ("A maintenance margin", "0 < m.maintenanceBps"),
    ("A new position is healthy", "maintenance × maxLeverage < 100%"), ("A win is possible", "1 ≤ m.maxProfit"),
    ("Win cap at most 100x", "m.maxProfit ≤ 100"), ("Confidence band at most 10%", "m.maxConfBps ≤ 1000"),
-   ("Prices expire", "0 < m.maxAgeSec"), ("No price older than 5 minutes", "m.maxAgeSec ≤ 300")]
+   ("Prices expire", "0 < m.maxAgeSec"), ("No price older than 5 minutes", "m.maxAgeSec ≤ 300"),
+   ("Borrow fee at most 0.1% an hour", "m.borrowBps ≤ maxBorrowBps")]
 
 /-- Why an oracle price does or does not trade under `m`. -/
 def oracleVerdict (m : Market) (o : Oracle) : String :=
@@ -179,7 +185,7 @@ def ticketForm (i : PerpInput) (error : Option String) : String :=
   let field (lbl name value unit : String) :=
     s!"<label>{lbl}<span class='unit-input'><input name='{name}' inputmode='decimal' value='{esc value}'><span>{unit}</span></span></label>"
   let d : PerpInput := {}
-  let custom := i.maxLeverage != d.maxLeverage || i.maintenanceBps != d.maintenanceBps || i.feeBps != d.feeBps || i.maxProfit != d.maxProfit || i.maxConfBps != d.maxConfBps || i.maxAgeSec != d.maxAgeSec
+  let custom := i.maxLeverage != d.maxLeverage || i.maintenanceBps != d.maintenanceBps || i.feeBps != d.feeBps || i.maxProfit != d.maxProfit || i.maxConfBps != d.maxConfBps || i.maxAgeSec != d.maxAgeSec || i.borrowBps != d.borrowBps
   "<form class='panel launch-form' method='get' action='/perps#ticket'>" ++
   segmented "market" (perpFeeds.map fun f => (f.symbol, f.symbol ++ "-PERP")) i.market ++
   segmented "side" [("long", "Long"), ("short", "Short")] i.side ++
@@ -189,6 +195,7 @@ def ticketForm (i : PerpInput) (error : Option String) : String :=
   "<div class='launch-pair'>" ++ field "Max leverage" "maxLeverage" i.maxLeverage "x" ++ field "Maintenance" "maintenanceBps" i.maintenanceBps "bps" ++ "</div>" ++
   "<div class='launch-pair'>" ++ field "Fee" "feeBps" i.feeBps "bps" ++ field "Win cap" "maxProfit" i.maxProfit "x" ++ "</div>" ++
   "<div class='launch-pair'>" ++ field "Confidence band" "maxConfBps" i.maxConfBps "bps" ++ field "Oldest price" "maxAgeSec" i.maxAgeSec "s" ++ "</div>" ++
+  "<div class='launch-pair'>" ++ field "Borrow fee" "borrowBps" i.borrowBps "bps/h" ++ "</div>" ++
   "</div></details>" ++
   "<p class='trade-note'>A paper position: BoundPerp is not deployed yet. Lean runs it through the same <code>step</code> its proofs are about, against an LP pool of the size you state.</p>" ++
   s!"<button class='button-primary wide' type='submit'>Check with Lean {iArrow}</button>" ++
@@ -200,7 +207,7 @@ def hypRow (lbl expr fact : String) (ok : Bool) : String :=
 def ticketGoal (r : PerpResult) : String :=
   let sym := r.input.market
   let q := r.position
-  let o : Oracle := (r.chosen.map (·.oracle)).getD ⟨0, 0, 0⟩
+  let o : Oracle := (r.chosen.map (·.oracle)).getD ⟨0, 0, 0, 0⟩
   let notionalNow := notional r.size o.price
   let facts := [
     ("Oracle price is good", "o.ok m", if o.price == 0 then "no price" else s!"{money o.price} ± {money o.conf 4}, {o.age}s old"),
@@ -222,7 +229,9 @@ def positionFacts (r : PerpResult) : String :=
   s!"<div><dl class='metric-grid perp-metrics'><div><dt>{if r.long then "Long" else "Short"}</dt><dd>{decimal r.size 9 4} {sym}</dd></div><div><dt>Notional at entry</dt><dd>{money (notional q.size q.entry)}</dd></div>" ++
   s!"<div><dt>Entry, from Pyth</dt><dd>{money q.entry}</dd></div><div><dt>Open fee</dt><dd>{money (openFee r.market r.size q.entry) 4}</dd></div>" ++
   s!"<div><dt>Collateral after fee</dt><dd>{money q.collateral}</dd></div><div><dt>Pool reserves for it</dt><dd>{money q.reserve}</dd></div>" ++
-  s!"<div><dt>Liquidation price</dt><dd class='down'>{liqText}</dd></div><div><dt>Win stops growing at</dt><dd>{money r.cap}</dd></div></dl>" ++
+  let liqDayText := if r.liqDay == 0 || (!r.long && r.liqDay ≥ 4 * q.entry) then "None in range" else money r.liqDay
+  s!"<div><dt>Liquidation price</dt><dd class='down'>{liqText}</dd></div><div><dt>Win stops growing at</dt><dd>{money r.cap}</dd></div>" ++
+  s!"<div><dt>Borrow fee, a day</dt><dd>{money r.borrowDay 4}</dd></div><div><dt>Liquidation after a day</dt><dd class='down'>{liqDayText}</dd></div></dl>" ++
   (if r.liqExact then s!"<p class='footnote'>Lean finds the liquidation price by bisection on its own <code>liquidatable</code>: at {money r.liq} the position can be liquidated, one micro-dollar {if r.long then "higher" else "lower"} it cannot.</p>" else "") ++ "</div>"
 
 def scenarioTable (r : PerpResult) : String :=
@@ -233,7 +242,7 @@ def scenarioTable (r : PerpResult) : String :=
     s!"<div class='perp-row{if s.label == "Entry" || s.label == "Liquidation" || s.label == "Win cap" then " marked" else ""}'><span>{s.label}</span><span class='row-num'>{money s.price}</span><span class='row-num'>{money s.value}</span><span class='row-num'>{money s.payout}</span><span class='row-num {if pnl ≥ 0 then "up" else "down"}'>{pnlText}</span><span>{state}</span></div>"
   "<div><div class='panel perp-table'><div class='perp-row perp-head'><span>Price</span><span>Oracle</span><span>Position value</span><span>A close pays</span><span>Profit and loss</span><span>State</span></div>" ++
   String.join (r.scenarios.map row) ++ "</div>" ++
-  "<p class='footnote'>Every row is Lean's <code>value</code>, <code>payout</code> and <code>liquidatable</code> at that price. A loss never takes more than the collateral, and past the win cap the position gains nothing more, so the pool never owes more than it set aside.</p></div>"
+  "<p class='footnote'>Every row is Lean's <code>value</code>, <code>payout</code> and <code>liquidatable</code> at that price, the moment the position opens; each hour held, the borrow fee comes off what a close pays. A loss never takes more than the collateral, and past the win cap the position gains nothing more, so the pool never owes more than it set aside.</p></div>"
 
 def marketSection (r : PerpResult) (audit : Option Json) : String :=
   let hyps := (perpConditions.zip r.checks).map fun (x : (String × String) × Bool) => let ((lbl, expr), ok) := x; hypRow lbl expr "" ok
@@ -254,7 +263,7 @@ def perpProgramNote (report : Option Json) : String :=
     | some r =>
       let n (k : String) : Nat := (natOf (r.getObjValD k)).getD 0
       let replay := str r "leanReplay"
-      s!"<p>BoundPerp is written in Lean and compiled to a {commas (n "soBytes")} byte Solana program by lean-svm. In LiteSVM, against the real SPL Token program, a Pyth price account and the clock, it refused {n "refusedMarkets"} markets that break a rule. Then, while SOL wandered between {money (n "lowestPrice")} and {money (n "highestPrice")}, it ran {n "deposits"} deposits, {n "withdrawals"} withdrawals, {n "opens"} opens, {n "closes"} closes, {n "liquidations"} liquidations and {n "claims"} fee claims, and refused {n "refused"} instructions, {n "oracleRefusals"} of them on a stale, uncertain or partly verified price. A stranger could not close a position, a liquidation could not pay anyone but its owner, an LP could not take more than their shares, and a price account Pyth does not own or another feed's was refused.</p>" ++
+      s!"<p>BoundPerp is written in Lean and compiled to a {commas (n "soBytes")} byte Solana program by lean-svm. In LiteSVM, against the real SPL Token program, a Pyth price account and the clock, it refused {n "refusedMarkets"} markets that break a rule. Then, while SOL wandered between {money (n "lowestPrice")} and {money (n "highestPrice")}, it ran {n "deposits"} deposits, {n "withdrawals"} withdrawals, {n "opens"} opens, {n "closes"} closes, {n "liquidations"} liquidations and {n "claims"} fee claims, and refused {n "refused"} instructions, {n "oracleRefusals"} of them on a stale, uncertain or partly verified price. The clock jumped hours ahead {n "clockJumps"} times, at a borrow fee of {n "borrowBps"} bps an hour, and the positions it settled left {money (n "borrowPaid")} of borrow fees in the pool. A stranger could not close a position, a liquidation could not pay anyone but its owner, an LP could not take more than their shares, and a price account Pyth does not own or another feed's was refused.</p>" ++
       (if replay.isEmpty then "" else s!"<p class='onchain-replay'><span class='turnstile'>⊢</span> {esc (replay.replace "Bound.Perp.step" "")}<code>Bound.Perp.step</code></p>") ++
       s!"<dl class='onchain-stats'><div><dt>Open</dt><dd>≤ {commas (n "cuOpenMax")} CU</dd></div><div><dt>Close</dt><dd>≤ {commas (n "cuCloseMax")} CU</dd></div><div><dt>Liquidate</dt><dd>≤ {commas (n "cuLiquidateMax")} CU</dd></div><div><dt>Deposit</dt><dd>≤ {commas (n "cuDepositMax")} CU</dd></div><div><dt>Mainnet</dt><dd>Not deployed</dd></div></dl>"
   s!"<div class='onchain-note'><h3>The program behind it</h3>{body}</div>"
@@ -273,7 +282,7 @@ def perpsMain (result : Except String PerpResult) (input : PerpInput) (audit : O
     perpProgramNote report ++ "</section>" ++ marketSection r audit ++
     "<section class='content-section' id='perp-limits'>" ++ sectionHead "What this is, and is not" "" ++
     "<dl class='reality-list'><div class='reality-row'><dt>Paper positions</dt><dd>The proofs are about the model in <code>Bound/Perp.lean</code>, and this page runs that model. The on-chain program, BoundPerp, is tested against it in LiteSVM and replayed by Lean, not proven to follow it, and it is not deployed.</dd></div>" ++
-    "<div class='reality-row'><dt>No funding or borrow fee</dt><dd>A position pays a fee to open and to close, and nothing while it is open. A liquidator keeps only the position account's rent.</dd></div>" ++
+    "<div class='reality-row'><dt>No funding rate</dt><dd>A position pays a fee to open and to close, and a borrow fee to the LPs while it is open. Longs and shorts pay each other nothing: the pool is the other side of both. A liquidator keeps only the position account's rent.</dd></div>" ++
     "<div class='reality-row'><dt>Oracle prices</dt><dd>Positions open and close at the Pyth price, with no price impact, as long as the price is verified, fresh and within the confidence band.</dd></div>" ++
     "<div class='reality-row'><dt>Capped wins</dt><dd>A position wins at most its cap times its collateral. The cap is what lets the pool reserve every win in advance.</dd></div></dl></section>"
 

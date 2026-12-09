@@ -115,7 +115,7 @@ def launchPage (rules : Rules) (q : List (String × String)) (path : String) : I
 def perpsPage (rules : Rules) (q : List (String × String)) (path : String) : IO Out := do
   let d : PerpInput := {}
   let get k dflt := (lookup q k).getD dflt
-  let input : PerpInput := { market := get "market" d.market, side := get "side" d.side, collateral := get "collateral" d.collateral, leverage := get "leverage" d.leverage, pool := get "pool" d.pool, maxLeverage := get "maxLeverage" d.maxLeverage, maintenanceBps := get "maintenanceBps" d.maintenanceBps, feeBps := get "feeBps" d.feeBps, maxProfit := get "maxProfit" d.maxProfit, maxConfBps := get "maxConfBps" d.maxConfBps, maxAgeSec := get "maxAgeSec" d.maxAgeSec }
+  let input : PerpInput := { market := get "market" d.market, side := get "side" d.side, collateral := get "collateral" d.collateral, leverage := get "leverage" d.leverage, pool := get "pool" d.pool, maxLeverage := get "maxLeverage" d.maxLeverage, maintenanceBps := get "maintenanceBps" d.maintenanceBps, feeBps := get "feeBps" d.feeBps, maxProfit := get "maxProfit" d.maxProfit, maxConfBps := get "maxConfBps" d.maxConfBps, maxAgeSec := get "maxAgeSec" d.maxAgeSec, borrowBps := get "borrowBps" d.borrowBps }
   let result ← attempt (perpCheck input)
   let auditR ← attempt proofAudit
   let c ← ctxOf rules path true

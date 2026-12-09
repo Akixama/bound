@@ -4,7 +4,7 @@ Bound is a Solana desk and launchpad written in Lean 4, down to the web server a
 
 - **Desk.** Before a wallet signs a SOL-to-token buy, Lean reads the token's mint account and its bonding curve, and decodes the exact transaction Jupiter built. It checks all of them against the trader's rules.
 - **Launchpads.** Lean reads the curve accounts of pump.fun, Raydium LaunchLab and Meteora DBC itself and judges every one of them with the same verdict, so one set of rules covers every launchpad.
-- **Perps.** An LP pool takes the other side of every position. Lean proves the pool can always pay every open position its largest win, reads Pyth's prices from Solana itself and runs each trade through the same `step` the proofs are about.
+- **Perps.** An LP pool takes the other side of every position. Lean proves the pool can always pay every open position its largest win, reads Pyth's prices from Solana itself and runs each trade through the same `step` the proofs are about. Holding a position costs a borrow fee that goes to the LPs.
 - **Launchpad.** Every rule of a coin is a theorem. A creator states the numbers. Lean decides whether they are valid, writes the coin's certificate and proves twenty promises about it, from the first trade on the curve to the last trade in the pool it graduates into. The on-chain program is written in Lean too, compiled to Solana bytecode with [lean-svm](https://github.com/aeyakovenko/lean-svm).
 
 ## Run
@@ -67,6 +67,7 @@ A coin has two phases. On the curve it trades against virtual reserves until the
 | `buyer_gets_min` | A buy delivers at least the tokens asked for |
 | `seller_gets_min` | A sell pays at least what was asked, never more than the real reserve |
 | `fee_is_capped` | A trade pays at most 1% in fees |
+| `borrow_is_capped` | Holding a position costs at most 0.1% of its notional at entry an hour, and the fee stays in the pool, for the LPs |
 | `claim_takes_only_fees` | A claim pays exactly the fees and leaves the reserve |
 | `passes_bound_gate` | The mint a launch leaves passes Bound's strictest authority rules |
 
@@ -97,7 +98,7 @@ A curve counts only if the launchpad's program owns both accounts and the pool t
 
 ## Perps
 
-`lean/Bound/Perp.lean` is a perpetual market with an LP pool on the other side of every position. A market states six numbers: maximum leverage, maintenance margin, fee, win cap, oracle confidence band and oldest price. The default is 20x, 2.5%, 0.06%, 5x, 1% and 60 seconds. `Valid` holds ten conditions on them, among them that a position at full leverage opens above its maintenance margin.
+`lean/Bound/Perp.lean` is a perpetual market with an LP pool on the other side of every position. A market states seven numbers: maximum leverage, maintenance margin, fee, win cap, oracle confidence band, oldest price and borrow fee. The default is 20x, 2.5%, 0.06%, 5x, 1%, 60 seconds and 0.01% an hour. `Valid` holds eleven conditions on them, among them that a position at full leverage opens above its maintenance margin.
 
 When a position opens, the pool sets aside its largest possible win, the win cap times its collateral, and refuses the open if its free liquidity cannot cover that. `Promises` then holds for any list of deposits, withdrawals, opens, closes, liquidations and claims, in any order:
 
@@ -108,7 +109,7 @@ When a position opens, the pool sets aside its largest possible win, the win cap
 | `leverage_capped` | No position is ever open above the market's leverage, and each one's win is reserved in full |
 | `fresh_position_is_healthy` | A position just opened is never liquidatable at its entry price |
 | `close_always_succeeds` | Any open position can be closed at any good oracle price; no one can trap it |
-| `close_pays_value` | A close pays the position's value less a capped fee, and never charges the trader |
+| `close_pays_value` | A close pays the position's value less the borrow fee and a capped fee, and never charges the trader |
 | `wins_paid_in_full` | Below the cap, a win is paid in full; a loss never takes more than the collateral |
 | `healthy_positions_are_safe` | Only a position below the maintenance margin can be liquidated |
 | `liquidation_always_possible` | Anyone can liquidate a position below the margin, and it always succeeds |
@@ -121,17 +122,17 @@ When a position opens, the pool sets aside its largest possible win, the win cap
 
 Prices come from Pyth's sponsored price accounts on Solana. Lean derives each account's address from its feed ID, reads it, checks that Pyth's receiver program owns it and that it carries that feed, and decodes the `PriceUpdateV2` itself. A trade needs a price that is fully verified, positive, younger than the market's limit and within its confidence band. `unverified_never_trades` proves that a partly verified or non-positive price never trades.
 
-The Perps page (`/perps`) runs a ticket for SOL or BTC through `step` at the live Pyth price. It shows the five checks that decide an open (`openChecks_iff` proves they are exactly `step`'s), the liquidation price Lean finds by bisection on its own `liquidatable`, and what the position is worth and what a close pays at prices around the entry. The market parameters get a certificate, as a launch does, that Lean checks before the page says the promises hold.
+The Perps page (`/perps`) runs a ticket for SOL or BTC through `step` at the live Pyth price. It shows the five checks that decide an open (`openChecks_iff` proves they are exactly `step`'s), the liquidation price Lean finds by bisection on its own `liquidatable`, what the position is worth and what a close pays at prices around the entry, and the borrow fee and liquidation price after a day held. The market parameters get a certificate, as a launch does, that Lean checks before the page says the promises hold.
 
-`onchain/BoundPerp.lean` is the program: InitMarket, Deposit, Withdraw, Open, Close, Liquidate and Claim. Collateral, liquidity and fees are one 6-decimal SPL token (USDC) in a vault owned by the market's PDA. InitMarket checks all ten `Valid` conditions. Every trade reads a Pyth `PriceUpdateV2` account and the clock. The program checks that Pyth's receiver program owns the account, that its discriminator is `sha256("account:PriceUpdateV2")` and that it carries the market's feed, then turns it into the same oracle `PythPrice.oracle` gives. A position is its own account. A close pays its owner; a liquidation pays the owner's token account exactly what a close would, and the liquidator keeps only the position account's rent. lean-svm compiles it to a 21,048-byte sBPF program.
+`onchain/BoundPerp.lean` is the program: InitMarket, Deposit, Withdraw, Open, Close, Liquidate and Claim. Collateral, liquidity and fees are one 6-decimal SPL token (USDC) in a vault owned by the market's PDA. InitMarket checks all eleven `Valid` conditions. Every trade reads a Pyth `PriceUpdateV2` account and the clock. The program checks that Pyth's receiver program owns the account, that its discriminator is `sha256("account:PriceUpdateV2")` and that it carries the market's feed, then turns it into the same oracle `PythPrice.oracle` gives. A position is its own account and records when it opened, so a close or liquidation takes the borrow fee for the time held. A close pays its owner; a liquidation pays the owner's token account exactly what a close would, and the liquidator keeps only the position account's rent. lean-svm compiles it to a 21,784-byte sBPF program.
 
 `onchain/test/src/bin/perp.rs` runs it in LiteSVM against the real SPL Token program:
-- It refuses six bad markets.
-- It runs 604 random steps while the price wanders and jumps, and sometimes goes stale, too uncertain or only partly verified. These include 51 deposits, 26 withdrawals, 133 opens, 97 closes, 31 liquidations and 19 fee claims.
+- It refuses seven bad markets, among them one with a borrow fee over 0.1% an hour.
+- It runs 603 random steps on a market at that highest borrow fee, while the price wanders and jumps, and sometimes goes stale, too uncertain or only partly verified. Eleven times the clock jumps up to three days ahead, so positions owe a borrow fee that matters. The steps include 29 deposits, 19 withdrawals, 93 opens, 62 closes, 23 liquidations and 21 fee claims.
 - After every step it checks that the market's record of its vault equals the vault token account and that every win stays payable.
 - It refuses a stranger closing someone's position, a liquidation paying anyone but the owner, an LP withdrawing more than their shares, a price account Pyth does not own, and another feed's price.
 
-`onchain/CheckPerpTrace.lean` replays every instruction. Lean decodes the raw bytes of the price account each one read, runs `Bound.Perp.step`, and requires the same success and the same market afterwards, position by position. Last run: 604 instructions (357 ran, 247 refused, 47 on an oracle price Lean rejects, 31 liquidations), every one matching the model. A trace tampered by one micro-dollar of pool, one flipped result or one changed price byte fails at that line. Compute: open at most 2,487 CU, close 3,022, liquidate 3,355.
+`onchain/CheckPerpTrace.lean` replays every instruction. Lean decodes the raw bytes of the price account each one read, runs `Bound.Perp.step`, and requires the same success and the same market afterwards, position by position. Last run: 603 instructions (247 ran, 356 refused, 23 on an oracle price Lean rejects, 23 liquidations), every one matching the model, with $16,212.87 of borrow fees left in the pool. Most refusals are liquidations a keeper tried on healthy positions. A trace tampered by one micro-dollar of pool, one flipped result, one changed price byte or a position's open time moved an hour fails at that line. Compute: open at most 2,500 CU, close 3,321, liquidate 3,653.
 
 ## The desk
 
@@ -149,7 +150,7 @@ The Perps page (`/perps`) runs a ticket for SOL or BTC through `step` at the liv
 | `Html.lean` | Escapes every outside string on every page, with a proof that escaped text cannot open a tag or end an attribute |
 | `Web/Net.lean` | Solana RPC, DEX Screener and Jupiter over `curl`, with a short cache |
 | `Web/Desk.lean` | Token facts, the verdict under your rules, every curve in the feed, guarded buys, the launch check |
-| `Perp.lean` | The perp market, its fifteen promises and Pyth's price accounts |
+| `Perp.lean` | The perp market, its sixteen promises and Pyth's price accounts |
 | `Web/Pages.lean` | Every page, rendered as HTML |
 | `Web/Perps.lean` | The perps page: oracles, the ticket and the market certificate |
 | `Serve.lean` | The server: routes, the rules cookie, static files |
@@ -163,25 +164,25 @@ The server uses Lean's own `Std.Http`. The pages need no script: search, sorting
 - **Launchpad curves.** Lean decodes the account layouts each launchpad publishes, checked against live mainnet accounts. It does not run a launchpad's program. A spot-price bound is an upper bound, not the exact output, and fees only lower the real output further.
 - **The on-chain programs.** The launchpad and perp promises are proven about the models. That `BoundLaunch` and `BoundPerp` follow them is tested in LiteSVM and replayed by Lean, not proven. Neither program is deployed, and neither custodies funds. lean-svm is experimental and unaudited.
 - **The pool.** The pool is Bound's own constant-product pool inside the same program, not an external AMM. Its liquidity is locked because the program has no instruction that withdraws it.
-- **Perps.** The page's positions are paper, run through the model in `Perp.lean`. The LiteSVM test's Pyth account is written by the test in Pyth's layout; it is not a signed Pyth update. Positions pay no funding or borrow fee, and they open and close at the oracle price with no price impact. Pyth sponsors no ETH account at the standard address, so the markets are SOL and BTC.
+- **Perps.** The page's positions are paper, run through the model in `Perp.lean`. The LiteSVM test's Pyth account is written by the test in Pyth's layout; it is not a signed Pyth update. Positions pay a borrow fee to the pool but no funding rate between longs and shorts, and they open and close at the oracle price with no price impact. Pyth sponsors no ETH account at the standard address, so the markets are SOL and BTC.
 - **The feed.** It is DEX Screener's recent profiles and boosts, not every launch.
 
 ## Lean share
 
-Measured on 2026-12-09, after the on-chain perp program, over handwritten source, counting non-blank lines and excluding dependencies and build output:
+Measured on 2026-12-09, after the borrow fee, over handwritten source, counting non-blank lines and excluding dependencies and build output:
 
 | Language | Files | Lines | Share |
 | --- | --- | --- | --- |
-| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 4,940 | 74% |
-| Rust | `onchain/test/src/` (the two LiteSVM tests) | 1,094 | 16% |
+| Lean 4 | `lean/**/*.lean`, `onchain/*.lean` | 5,019 | 74% |
+| Rust | `onchain/test/src/` (the two LiteSVM tests) | 1,105 | 16% |
 | CSS | `static/styles.css` | 554 | 8% |
 | JavaScript | `static/wallet.js` | 68 | 1% |
 | Shell | `onchain/check.sh` | 15 | 0.2% |
 
-Excluding styling, Lean is 81% of the code; by bytes, as GitHub counts, it is 75%. The share fell from 79% because LiteSVM, which runs the programs against the real SPL Token program, is driven from Rust. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
+Excluding styling, Lean is 81% of the code; by bytes, as GitHub counts, it is 76%. The share fell from 79% because LiteSVM, which runs the programs against the real SPL Token program, is driven from Rust. The server, the pages and every decision are Lean; JavaScript only connects the wallet.
 
 ## Next
 
 1. Prove, not test, that `BoundLaunch` follows `Bound.Launch.step`, using lean-svm's certification.
 2. Deploy to devnet, then let the desk buy BoundLaunch coins with a certificate shown beside the goal view.
-3. Add a borrow fee to the perp model and to BoundPerp, and let the perps page open a position on devnet once BoundPerp is deployed there.
+3. Deploy BoundPerp to devnet and let the perps page open a real position there, signed by your wallet.

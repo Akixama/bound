@@ -1,9 +1,11 @@
 //! BoundPerp in LiteSVM, against the real SPL Token program, a Pyth `PriceUpdateV2` account and the clock.
 //!
 //! 1. Markets that break a rule are refused: maintenance too high for the leverage, a fee over 1%, no
-//!    price age limit, a collateral mint without 6 decimals, a vault someone else controls.
+//!    price age limit, a borrow fee over 0.1% an hour, a collateral mint without 6 decimals, a vault
+//!    someone else controls.
 //! 2. Random deposits, withdrawals, opens, closes, liquidations and fee claims run while the oracle
-//!    price wanders and jumps, and sometimes goes stale, too uncertain or only partly verified.
+//!    price wanders and jumps, and sometimes goes stale, too uncertain or only partly verified. Now and
+//!    then the clock jumps hours ahead, so positions owe a borrow fee that matters.
 //!    Every instruction, the oracle account's raw bytes and the market afterwards go to
 //!    `build/perp_trace.txt`, so Lean can replay them through `Bound.Perp.step` (`CheckPerpTrace.lean`).
 //! 3. Attacks that must fail: a stranger closing someone's position, an LP withdrawing more than their
@@ -28,18 +30,20 @@ const SPL_TOKEN_ID: Address = address!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ
 const PYTH_RECEIVER: Address = address!("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
 const PYTH_DISC: [u8; 8] = [0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd];
 const SOL_FEED: &str = "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d";
-const MARKET_SIZE: usize = 272;
-const POSITION_SIZE: usize = 104;
+const MARKET_SIZE: usize = 280;
+const POSITION_SIZE: usize = 112;
 const LP_SIZE: usize = 80;
 const USDC: u64 = 1_000_000;
 
-// The default market of the perps page: 20x, 2.5% maintenance, 0.06% fee, 5x win cap, 1% band, 60 s
+// The perps page's default market, 20x, 2.5% maintenance, 0.06% fee, 5x win cap, 1% band, 60 s, with the
+// highest borrow fee, 0.1% an hour, so that holding a position costs something worth checking
 const MAX_LEV: u64 = 20;
 const MAINT: u64 = 250;
 const FEE: u64 = 6;
 const PROFIT: u64 = 5;
 const BAND: u64 = 100;
 const MAX_AGE: u64 = 60;
+const BORROW: u64 = 10;
 
 fn build_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("build")
@@ -185,11 +189,11 @@ fn read_market(svm: &LiteSVM, market: &Address) -> MarketState {
     }
 }
 
-/// long, size, entry, collateral, reserve
-fn read_position(svm: &LiteSVM, pos: &Address) -> (u8, u64, u64, u64, u64) {
+/// long, size, entry, collateral, reserve, opened at
+fn read_position(svm: &LiteSVM, pos: &Address) -> (u8, u64, u64, u64, u64, u64) {
     let d = svm.get_account(pos).unwrap().data;
     assert_eq!(d[0], 1, "an open position is initialized");
-    (d[1], u64_at(&d, 72), u64_at(&d, 80), u64_at(&d, 88), u64_at(&d, 96))
+    (d[1], u64_at(&d, 72), u64_at(&d, 80), u64_at(&d, 88), u64_at(&d, 96), u64_at(&d, 104))
 }
 
 struct Env {
@@ -217,7 +221,7 @@ impl Env {
             .unwrap();
         format!("{} {}", hex(&data), self.now)
     }
-    fn init_ix(&self, authority: &Address, market: Address, pda: Address, bump: u8, mint: Address, vault: Address, params: [u64; 6]) -> Instruction {
+    fn init_ix(&self, authority: &Address, market: Address, pda: Address, bump: u8, mint: Address, vault: Address, params: [u64; 7]) -> Instruction {
         let mut data = vec![0u8, bump];
         data.extend_from_slice(&self.feed);
         for v in params {
@@ -346,15 +350,16 @@ fn main() {
     };
     env.set_clock();
     let mut passed = 0;
-    let params = [MAX_LEV, MAINT, FEE, PROFIT, BAND, MAX_AGE];
+    let params = [MAX_LEV, MAINT, FEE, PROFIT, BAND, MAX_AGE, BORROW];
 
     // 1. Markets that break a rule are refused
     let mut refused_markets = 0;
-    let bad: Vec<(&str, [u64; 6], bool, bool)> = vec![
-        ("maintenance × leverage reaches 100%", [20, 500, FEE, PROFIT, BAND, MAX_AGE], false, false),
-        ("a fee over 1%", [MAX_LEV, MAINT, 150, PROFIT, BAND, MAX_AGE], false, false),
-        ("no oldest price", [MAX_LEV, MAINT, FEE, PROFIT, BAND, 0], false, false),
-        ("a win cap over 100x", [MAX_LEV, MAINT, FEE, 101, BAND, MAX_AGE], false, false),
+    let bad: Vec<(&str, [u64; 7], bool, bool)> = vec![
+        ("maintenance × leverage reaches 100%", [20, 500, FEE, PROFIT, BAND, MAX_AGE, BORROW], false, false),
+        ("a fee over 1%", [MAX_LEV, MAINT, 150, PROFIT, BAND, MAX_AGE, BORROW], false, false),
+        ("no oldest price", [MAX_LEV, MAINT, FEE, PROFIT, BAND, 0, BORROW], false, false),
+        ("a win cap over 100x", [MAX_LEV, MAINT, FEE, 101, BAND, MAX_AGE, BORROW], false, false),
+        ("a borrow fee over 0.1% an hour", [MAX_LEV, MAINT, FEE, PROFIT, BAND, MAX_AGE, 11], false, false),
         ("a collateral mint without 6 decimals", params, true, false),
         ("a vault the market's PDA does not own", params, false, true),
     ];
@@ -407,7 +412,7 @@ fn main() {
 
     // 2. Random trading, every step recorded for Lean
     let mut trace = String::new();
-    writeln!(trace, "market {MAX_LEV} {MAINT} {FEE} {PROFIT} {BAND} {MAX_AGE} {SOL_FEED}").unwrap();
+    writeln!(trace, "market {MAX_LEV} {MAINT} {FEE} {PROFIT} {BAND} {MAX_AGE} {BORROW} {SOL_FEED}").unwrap();
     let mut rng = Lcg(0xB0D_9E2F);
     let mut oracle = Pyth { full: true, price: 6_000_000_000, conf: 1_500_000, expo: -8, publish: env.now - 3 };
     let mut book: Vec<(Address, usize)> = Vec::new();
@@ -415,6 +420,7 @@ fn main() {
     let mut oracle_refusals = 0;
     let mut cu = [0u64; 6]; // deposit, withdraw, open, close, liquidate, claim (most used)
     let mut most_open = 0;
+    let mut hours_jumped = 0;
     let mut lowest_price = i64::MAX;
     let mut highest_price = 0;
     let mut step = 0;
@@ -435,10 +441,10 @@ fn main() {
             let mut line = format!("{} {} {} {}", m.vault, m.pool, m.shares, m.fees);
             let (mut coll, mut res) = (0u64, 0u64);
             for (pos, _) in &book {
-                let (l, s, e, col, r) = read_position(&env.svm, pos);
+                let (l, s, e, col, r, at) = read_position(&env.svm, pos);
                 coll += col;
                 res += r;
-                write!(line, " ; {l} {s} {e} {col} {r}").unwrap();
+                write!(line, " ; {l} {s} {e} {col} {r} {at}").unwrap();
             }
             assert_eq!((m.collateral, m.reserved, m.open), (coll, res, book.len() as u64), "step {step}: the market's totals differ from its positions");
             assert!(m.reserved <= m.pool, "step {step}: every win must stay payable");
@@ -450,6 +456,11 @@ fn main() {
     while step < 600 {
         // The clock moves; the price wanders, sometimes jumps
         env.now += 2 + rng.below(9) as i64;
+        if rng.below(100) < 4 {
+            // Hours pass: open positions owe a real borrow fee
+            env.now += 3600 * (1 + rng.below(72)) as i64;
+            hours_jumped += 1;
+        }
         let jump = rng.below(100) < 7;
         let pct = if jump { 6 + rng.below(10) as i64 } else { rng.below(4) as i64 };
         let down = rng.below(2) == 0;
@@ -592,7 +603,7 @@ fn main() {
     std::fs::write(build_dir().join("perp_trace.txt"), &trace).unwrap();
     let m = read_market(&env.svm, &env.market);
     let report = format!(
-        "{{\"soBytes\":{},\"checks\":{passed},\"refusedMarkets\":{refused_markets},\"steps\":{step},\"deposits\":{},\"withdrawals\":{},\"opens\":{},\"closes\":{},\"liquidations\":{},\"claims\":{},\"refused\":{},\"oracleRefusals\":{oracle_refusals},\"mostOpen\":{most_open},\"lowestPrice\":{},\"highestPrice\":{},\"finalPool\":{},\"finalOpen\":{},\"cuInit\":{cu_init},\"cuDepositMax\":{},\"cuWithdrawMax\":{},\"cuOpenMax\":{},\"cuCloseMax\":{},\"cuLiquidateMax\":{},\"cuClaimMax\":{}}}",
+        "{{\"soBytes\":{},\"checks\":{passed},\"refusedMarkets\":{refused_markets},\"steps\":{step},\"deposits\":{},\"withdrawals\":{},\"opens\":{},\"closes\":{},\"liquidations\":{},\"claims\":{},\"refused\":{},\"oracleRefusals\":{oracle_refusals},\"mostOpen\":{most_open},\"clockJumps\":{hours_jumped},\"borrowBps\":{BORROW},\"lowestPrice\":{},\"highestPrice\":{},\"finalPool\":{},\"finalOpen\":{},\"cuInit\":{cu_init},\"cuDepositMax\":{},\"cuWithdrawMax\":{},\"cuOpenMax\":{},\"cuCloseMax\":{},\"cuLiquidateMax\":{},\"cuClaimMax\":{}}}",
         so.len(), c[0], c[1], c[2], c[3], c[4], c[5], c[6], lowest_price / 100, highest_price / 100, m.pool, m.open, cu[0], cu[1], cu[2], cu[3], cu[4], cu[5]
     );
     std::fs::write(build_dir().join("perp_litesvm.json"), report).unwrap();

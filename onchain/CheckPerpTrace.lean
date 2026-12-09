@@ -19,7 +19,7 @@ def nats (s : String) : List Nat :=
 
 def parsePosition (s : String) : Option Position :=
   match nats s with
-  | [l, size, entry, collateral, reserve] => some { long := l == 1, size, entry, collateral, reserve }
+  | [l, size, entry, collateral, reserve, openedAt] => some { long := l == 1, size, entry, collateral, reserve, openedAt }
   | _ => none
 
 def parseState (s : String) : Option State := do
@@ -57,11 +57,11 @@ def main (args : List String) : IO UInt32 := do
   let path := args.headD "build/perp_trace.txt"
   let lines := ((← IO.FS.readFile path).splitOn "\n").filter (·.trimAscii.toString != "")
   let some header := lines.head? | IO.eprintln "empty trace"; return 1
-  let ["market", lev, maint, fee, profit, band, age, feed] := header.trimAscii.toString.splitOn " "
+  let ["market", lev, maint, fee, profit, band, age, borrow, feed] := header.trimAscii.toString.splitOn " "
     | IO.eprintln s!"bad market line: {header}"; return 1
-  let some [lev, maint, fee, profit, band, age] := [lev, maint, fee, profit, band, age].mapM String.toNat?
+  let some [lev, maint, fee, profit, band, age, borrow] := [lev, maint, fee, profit, band, age, borrow].mapM String.toNat?
     | IO.eprintln "bad market numbers"; return 1
-  let m : Market := { maxLeverage := lev, maintenanceBps := maint, feeBps := fee, maxProfit := profit, maxConfBps := band, maxAgeSec := age }
+  let m : Market := { maxLeverage := lev, maintenanceBps := maint, feeBps := fee, maxProfit := profit, maxConfBps := band, maxAgeSec := age, borrowBps := borrow }
   unless decide m.Valid do
     IO.eprintln "the market in the trace is not valid"
     return 1
@@ -72,6 +72,7 @@ def main (args : List String) : IO UInt32 := do
   let mut badOracle := 0
   let mut liquidations := 0
   let mut mostOpen := 0
+  let mut borrowed := 0
   for line in lines.tail do
     n := n + 1
     let [act, orc, res, st] := line.splitOn " | "
@@ -85,6 +86,11 @@ def main (args : List String) : IO UInt32 := do
     if modelOk != onChainOk then
       IO.eprintln s!"line {n}: `{act.trimAscii}` {res.trimAscii} on chain, but the model says {if modelOk then "ok" else "fail"}"
       return 1
+    -- The borrow fee a settled position leaves in the pool: what it owed, up to what it was worth
+    if onChainOk then
+      borrowed := borrowed + match a with
+        | .close i o | .liquidate i o => ((pick s.positions i).map fun (q, _) => min (q.borrow m o.now) (q.value o.price)).getD 0
+        | _ => 0
     s := apply m s a
     if s != chain then
       IO.eprintln s!"line {n}: after `{act.trimAscii}` the model has {repr s}, the chain has {repr chain}"
@@ -94,10 +100,11 @@ def main (args : List String) : IO UInt32 := do
     if onChainOk && act.startsWith "liquidate" then liquidations := liquidations + 1
     mostOpen := max mostOpen s.positions.length
   let replay := s!"Lean replayed {n} on-chain instructions ({ok} ran, {refused} refused, {badOracle} on an oracle price Lean rejects, {liquidations} liquidations): every one matches Bound.Perp.step"
+  IO.println s!"Borrow fees left in the pool: {borrowed} micro-USDC"
   IO.println replay
   let results : System.FilePath := "build/perp_litesvm.json"
   if ← results.pathExists then
     match Lean.Json.parse (← IO.FS.readFile results) with
-    | .ok j => IO.FS.writeFile "build/perp_report.json" ((j.setObjVal! "leanReplay" (.str replay)).pretty ++ "\n")
+    | .ok j => IO.FS.writeFile "build/perp_report.json" (((j.setObjVal! "leanReplay" (.str replay)).setObjVal! "borrowPaid" (Lean.toJson borrowed)).pretty ++ "\n")
     | .error e => IO.eprintln s!"build/perp_litesvm.json: {e}"; return 1
   return 0
