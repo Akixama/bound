@@ -414,7 +414,7 @@ structure PerpSent where
   signature : String
   status : String
 
-def executePerp (id signedB64 : String) : IO PerpSent := do
+def executePerp (id signedB64 : String) (explain : String → String := programError) : IO PerpSent := do
   let some p := (← devnetPreparedRef.get)[id]? | throw <| IO.userError "Prepared transaction expired or was already sent"
   devnetPreparedRef.modify (·.erase id)
   if (← IO.monoMsNow) > p.expires then throw <| IO.userError "Prepared transaction expired; prepare it again"
@@ -423,7 +423,7 @@ def executePerp (id signedB64 : String) : IO PerpSent := do
   if message != p.message then throw <| IO.userError "Signed transaction differs from the one Lean built"
   if (sigs[0]?.getD #[]).all (· == 0) then throw <| IO.userError "Wallet signature is missing"
   let sent ← try drpc "sendTransaction" (Json.arr #[signedB64, Json.mkObj [("encoding", "base64"), ("preflightCommitment", "confirmed")]])
-    catch e => throw <| IO.userError (programError (toString e))
+    catch e => throw <| IO.userError (explain (toString e))
   let signature := sent.getStr?.toOption.getD ""
   let mut status := "sent"
   for _ in [0:20] do

@@ -13,7 +13,7 @@ RUN curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init
 WORKDIR /app
 COPY lean lean
 COPY onchain/build onchain/build
-COPY onchain/devnet.json onchain/BoundLaunch.lean onchain/BoundPerp.lean onchain/
+COPY onchain/devnet.json onchain/devnet-launch.json onchain/BoundLaunch.lean onchain/BoundPerp.lean onchain/
 COPY static static
 
 # Builds every proof, then the server

@@ -75,6 +75,48 @@
     });
   }
 
+  // LeanPad coins on devnet: launch from the launch page; buy, sell, claim and migrate from a coin's page.
+  for (const box of document.querySelectorAll('[data-coin]')) {
+    const panel = box.querySelector('[data-coin-wallet]');
+    const result = box.querySelector('[data-coin-result]');
+    const error = box.querySelector('[data-coin-error]');
+    const connectButton = box.querySelector('[data-coin-connect]');
+    const fail = message => { error.textContent = message; error.hidden = false; };
+    let prepared = null;
+    const refresh = async () => {
+      panel.innerHTML = (await post('/api/coin/wallet', { wallet: account.address, curve: box.dataset.curve || '' })).html;
+      connectButton.hidden = true;
+    };
+
+    box.addEventListener('click', async e => {
+      const button = e.target.closest('[data-coin-connect], [data-coin-action], [data-coin-sign]');
+      if (!button) return;
+      error.hidden = true; button.disabled = true;
+      try {
+        if (button.matches('[data-coin-connect]')) {
+          await connect('solana:devnet');
+          await refresh();
+        } else if (button.matches('[data-coin-action]')) {
+          if (!account) { await connect('solana:devnet'); await refresh(); }
+          const f = Object.fromEntries(new FormData(button.closest('form') || undefined));
+          const d = await post('/api/coin/prepare', { ...f, action: button.dataset.coinAction, wallet: account.address,
+            curve: box.dataset.curve || '' });
+          result.innerHTML = d.html; // rendered and escaped by Lean
+          prepared = d.approved ? { id: d.id, transaction: d.transaction } : null;
+        } else if (prepared) {
+          button.textContent = 'Waiting for wallet';
+          const signed = await sign(prepared.transaction, 'solana:devnet');
+          button.textContent = 'Sending to devnet';
+          const d = await post('/api/coin/execute', { id: prepared.id, signed });
+          prepared = null;
+          result.innerHTML = d.html;
+          await refresh();
+        }
+      } catch (x) { fail(x.message); }
+      finally { button.disabled = false; }
+    });
+  }
+
   // BoundPerp on devnet, from the perps page.
   const perp = document.querySelector('[data-perp]');
   if (perp) {

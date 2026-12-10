@@ -1,5 +1,5 @@
 import Std.Http
-import Bound.Web.Devnet
+import Bound.Web.Coins
 import Bound.Web.Style
 import Bound.Web.Api
 
@@ -113,9 +113,34 @@ def launchPage (rules : Rules) (q : List (String × String)) (path : String) : I
   let shown := match result with | .ok r => r.input | .error _ => input
   let auditR ← attempt proofAudit
   let c ← ctxOf rules path true
+  let deployed := (← readLaunchDeployment).isSome
   let main := "<div class='content-section back-row'><a class='text-link' href='/'>← LeanPad</a></div>" ++
-    launchSection shown result auditR.toOption (← onchainReport)
-  return .page 200 (layout c "LeanPad · Launch check" main)
+    launchSection shown result auditR.toOption (← onchainReport) ++
+    (match result with | .ok r => launchOnDevnet r deployed | .error _ => "")
+  return .page 200 (layout c "LeanPad · Launch check" main (script := true))
+
+/-- Every coin on devnet, named from its launch memo. -/
+def namedCoins : IO (Nat × List (Coin × (String × String))) := do
+  let (slot, coins) ← listCoins (← launchDeployment)
+  let named ← (coins.take 60).mapM fun c => do pure (c, ← coinNameOr c.key)
+  return (slot, named)
+
+def coinsPage (rules : Rules) (path : String) : IO Out := do
+  let listed ← attempt namedCoins
+  let c ← ctxOf rules path true
+  return .page 200 (layout c "LeanPad · Coins on devnet" (coinsSection listed (← readLaunchDeployment)))
+
+def coinPage (rules : Rules) (key : String) (path : String) : IO Out := do
+  let c ← ctxOf rules path true
+  let r ← attempt do
+    let dep ← launchDeployment
+    let coin ← readCoin dep key
+    let (slot, accts) ← devnetAccounts #[coin.mint, coin.curveAta]
+    let name ← coinNameOr key
+    pure (name, coinMain dep coin name slot (accts[0]?.join) (accts[1]?.join) (← rentFor 224))
+  match r with
+  | .ok ((n, t), html) => return .page 200 (layout c s!"{esc t} · {esc n} · LeanPad" html (script := true))
+  | .error e => return .page 404 (layout c "Coin · LeanPad" s!"<div class='content-section back-row'><a class='text-link' href='/coins'>← Coins</a></div><section class='content-section'><div class='panel table-state error'>{esc e}</div></section>")
 
 def perpsPage (rules : Rules) (q : List (String × String)) (path : String) : IO Out := do
   let d : PerpInput := {}
@@ -180,6 +205,21 @@ def perpExecute (form : List (String × String)) : IO Out := do
   | .error e => return jsonError e
   | .ok x => return jsonOut [("status", x.status), ("signature", x.signature), ("html", sentPerpHtml x)]
 
+def coinWallet (form : List (String × String)) : IO Out := do
+  match ← attempt (coinWalletJson form) with
+  | .error e => return jsonError e
+  | .ok html => return jsonOut [("html", html)]
+
+def coinPrepare (form : List (String × String)) : IO Out := do
+  match ← attempt (prepareCoin form) with
+  | .error e => return jsonError e
+  | .ok p => return jsonOut [("approved", p.approved), ("id", p.id), ("transaction", p.transaction), ("html", preparedCoinHtml p)]
+
+def coinExecute (form : List (String × String)) : IO Out := do
+  match ← attempt (executeCoin ((lookup form "id").getD "") ((lookup form "signed").getD "")) with
+  | .error e => return jsonError e
+  | .ok x => return jsonOut [("status", x.sent.status), ("signature", x.sent.signature), ("html", sentCoinHtml x)]
+
 def saveRules (form : List (String × String)) : Out :=
   let on k := lookup form k == some "1"
   let minimum := ((lookup form "minLiquidity").bind String.toNat?).getD 10000
@@ -210,6 +250,16 @@ def apiRoute (segments : List String) (q : List (String × String)) : IO Out := 
       let row (r : CurveRow) : Json := Json.mkObj [("token", pairJson r.pair), ("curve", curveJson r.curve r.verdict), ("authorityPass", match r.gate with | some g => toJson g | none => Json.null), ("pass", r.pass)]
       pure (Json.mkObj [("rules", rulesJson rules), ("curves", Json.arr (rows.map row))]))
   | ["launch"] => return apiOut ((← attempt (launchCheck (apiLaunchInput q))).map launchJson) 400
+  | ["coins"] =>
+    return apiOut (← attempt do
+      let (slot, coins) ← namedCoins
+      pure (Json.mkObj [("cluster", "devnet"), ("program", (← launchDeployment).program), ("slot", slot),
+        ("coins", Json.arr (coins.toArray.map fun (c, n) => coinJson c n))]))
+  | ["coin", curve] =>
+    unless validMint curve do return apiOut (.error "Not a valid Solana address") 400
+    return apiOut (← attempt do
+      let c ← readCoin (← launchDeployment) curve
+      pure (coinJson c (← coinNameOr curve))) 404
   | ["proofs"] => return apiOut ((stillChecking (← auditState.get) "auditing the proofs").map publicAudit)
   | ["onchain"] => return apiOut ((← onchainReport).elim (.error "This build has no on-chain report") .ok) 404
   | _ => return apiOut (.error "No such endpoint. GET /v1 lists them") 404
@@ -225,6 +275,11 @@ def route (method : Method) (target : String) (body cookie : String) : IO Out :=
   | .get, [] => home rules q target
   | .get, ["token", mint] => if validMint mint then tokenRoute rules mint q target else return .page 404 (layout (← ctxOf rules "/" true) "Not found · LeanPad" (tokenPage (← ctxOf rules "/" true) (esc mint) (.error "Enter a valid Solana mint address") {} none))
   | .get, ["launch"] => launchPage rules q target
+  | .get, ["coins"] => coinsPage rules target
+  | .get, ["coin", key] => if validMint key then coinPage rules key target else return .text 404 "Not found"
+  | .post, ["api", "coin", "wallet"] => coinWallet (parseQuery body)
+  | .post, ["api", "coin", "prepare"] => coinPrepare (parseQuery body)
+  | .post, ["api", "coin", "execute"] => coinExecute (parseQuery body)
   | .get, ["perps"] => if perpsShown then perpsPage rules q target else return .text 404 "Not found"
   | .post, ["rules"] => return saveRules (parseQuery body)
   | .post, ["api", "trade", "prepare"] => prepare rules (parseQuery body)

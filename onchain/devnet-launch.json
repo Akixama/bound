@@ -1,0 +1,11 @@
+{
+  "cluster": "devnet",
+  "programId": "5sWEtxi1ee8r6vdSL5t1Li4pYAaTsFPvqYA3KNXCLx3E",
+  "programData": "CCntqBXvsqn99ZdW156bZQaUS5NTBuXE1wQtLY7YDpfT",
+  "upgradeAuthority": "6vhmxhmG1n86naiQEbd6pSuMwGAaMw8t8pmRzjGrKcH9",
+  "soSha256": "26f8a1a253d324fccfc5ed4c3416e218364e98d445db99a7203536af3579d26c",
+  "soBytes": 15376,
+  "deployTx": "4Nc6SkGSFjiTkxNbHsAfXX6iEw94WP7nCvkwZwJcpVjoQ2Snr8yam41PjFvSuJn5bjLqAHiMEWVnYK12UJuhCRhf",
+  "testCoin": "26bNHiTCwe6ms6BsUWp5PCKexg5RcosCxE1yJPzQhciX",
+  "testRun": [{"step":"launch","tx":"5fQxhparwZGdXoyfjLW8XA21qyMCcEQ3E3GuRyVuNBUAUYYShtx2CEdjVq4yxxJQoaVY1LWrMfS6PZqXHKjSXfHM"}, {"step":"buy","tx":"g567j2Ja5DdfJ8eZvToNCBhzJWtg1DVSNAD8Y3RrM7tm1wspPnBN6LzCUrR7LbjR63kud3Qa6Xgie6fewEK4kKm"}, {"step":"sell","tx":"kCftZevvog9xSj7wXrvRrs3JBQNfw6CCSyp1Vzf4Vx5A3MLS8VegA3tUs8pDKVNfi1i9y8nrTbLjSpmmPFjfZ8i"}, {"step":"buy","tx":"4HJykpvDAJzo8uF2AiTudySEuxdoyPCfEG1bhEErNTcYrL6DPoCd4hbxL9qGXdC94xySyWWGiyKP16wg28wW9ek6"}, {"step":"migrate","tx":"HMF5Gs4U2dvygaJVcRejBaWsVR2EH6S65gkkz2QsJojMDhbXQyKWLBgSoVRfcYawsfGfYvwJPoiVNAEo5civPFJ"}, {"step":"buy","tx":"2sLEevpSiw7AXhLwmbaEjEQGCNmAb4obLVxyvW2va7xTgkeB3ZtLEjjiNn4xLiZjxc6i5VPdFHdVAsNnEgivmZ7S"}, {"step":"claim","tx":"63vUNPp3SWsVU351uWonVLNHBK1WVm8SgB3rL4HZqUXw8XjeB79P1qcy5dREvmSgdCZgaY3Zkm4yquivGkWWkLLc"}]
+}

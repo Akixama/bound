@@ -1,14 +1,18 @@
-import Bound.Web.Devnet
+import Bound.Web.Coins
 import Bound.Sign
 
 /-!
 # LeanPad's devnet deployer
 
 Deploys `onchain/build/bound_perp.so` to Solana devnet with the upgradeable loader, then opens one
-market on it. Everything is Lean: the keys, the transactions, the signatures and the checks.
+market on it. With `launch`, deploys `onchain/build/bound_launch.so` instead and runs a test coin
+through its whole life: launch, buy, sell, graduation, migration, a pool trade and a fee claim. After
+each one Lean reads the curve back from devnet and requires exactly the state `Bound.Launch.apply`
+gives. Everything is Lean: the keys, the transactions, the signatures and the checks.
 
   cd lean; lake build deploy; cd ..
-  lean/.lake/build/bin/deploy
+  lean/.lake/build/bin/deploy          (BoundPerp)
+  lean/.lake/build/bin/deploy launch   (BoundLaunch)
 
 Run it from the repository root. Its keys are devnet-only, in the Solana CLI's format. They live in
 `$BOUND_DEVNET_KEYS`, or else in `onchain/.devnet-keys/`, which git ignores. A program that is deployed
@@ -147,14 +151,165 @@ def say (s : String) : IO Unit := IO.println s
     `jsonObject` writes it, goes in as it is. -/
 def jsonObject (fields : List (String × Json)) (indent : String := "  ") : String :=
   let value (v : Json) : String := match v with
-    | .str t => if t.startsWith "{" then t else v.compress
+    | .str t => if t.startsWith "{" || t.startsWith "[" then t else v.compress
     | _ => v.compress
   "{\n" ++ ",\n".intercalate (fields.map fun (k, v) => indent ++ (Json.str k).compress ++ ": " ++ value v) ++
     "\n" ++ (indent.drop 2).toString ++ "}"
 
+/-! ## The program -/
+
+/-- Deploy `so` through a buffer, with room to grow to twice its size. A program that is deployed
+    is left as it is, and the answer is "". -/
+def deployProgram (payer program : Key) (so : Array UInt8) : IO String := do
+  let me := payer.pub
+  let ldr ← keyOf loader
+  let some (programData, _) := findProgramAddress [program.pub] ldr | throw <| IO.userError "No ProgramData address"
+  if !(← accountInfo program.address).isNull then
+    say "program already deployed; leaving it as it is"
+    return ""
+  let buffer ← newKey
+  let space := 37 + so.size
+  let initBuffer : Ix := { program := ldr, accounts := [metaW buffer.pub, metaR me], data := leBytes 0 4 }
+  let sig ← send [payer, buffer] [← createAccount me buffer.pub (← rent space) space ldr, initBuffer]
+  say s!"buffer {buffer.address} ({sig})"
+  let stdout ← IO.getStdout
+  for n in [0:(so.size + chunk - 1) / chunk] do
+    let part := so.extract (n * chunk) (n * chunk + chunk)
+    let write : Ix := { program := ldr, accounts := [metaW buffer.pub, signerW me], data := leBytes 1 4 ++ leBytes (n * chunk) 4 ++ leBytes part.size 8 ++ part }
+    let _ ← send [payer] [write]
+    stdout.putStr s!"\rwrote {n * chunk + part.size} of {so.size} bytes"
+    stdout.flush
+  say ""
+  let sysvars := [metaR (← keyOf rentSysvar), metaR (← keyOf clockSysvar), metaR (← keyOf systemProgram)]
+  let accounts := [signerW me, metaW programData, metaW program.pub, metaW buffer.pub] ++ sysvars ++ [signerW me]
+  let deploy : Ix := { program := ldr, accounts := accounts, data := leBytes 2 4 ++ leBytes (2 * so.size) 8 }
+  let tx ← send [payer, program] [← computeLimit 400000, ← createAccount me program.pub (← rent 36) 36 ldr, deploy]
+  say s!"deployed ({tx})"
+  return tx
+
+/-- The program account is executable and ProgramData holds exactly `so` after its 45-byte header. -/
+def verifyProgram (program : Key) (programData : Pubkey) (so : Array UInt8) : IO Bool := do
+  let info ← accountInfo program.address
+  unless (info.getObjValAs? Bool "executable").toOption == some true do
+    IO.eprintln "The program account is not executable"; return false
+  let onChain ← accountData (base58Encode programData)
+  unless onChain.extract 45 (45 + so.size) == so do
+    IO.eprintln "The program on devnet is not the file that was deployed"; return false
+  return true
+
+/-! ## BoundLaunch: the program and a test coin's whole life -/
+
+/-- The test coin: the page's default curve, graduating at half a devnet SOL so one run reaches the pool. -/
+def testLaunch : Bound.Launch.Launch :=
+  { virtualSol := 30000000000, virtualTokens := 1073000000000000, curveSupply := 793100000000000,
+    poolReserve := 279900000000000, feeBps := 100, graduationSol := 500000000 }
+
+/-- The state the model and the chain must agree on. The vault is the account's lamports, which the
+    curve's rent also counts, so it is left out. -/
+def sameState (a b : Bound.Launch.State) : Bool :=
+  a.vSol == b.vSol && a.vTok == b.vTok && a.realSol == b.realSol && a.sold == b.sold && a.held == b.held &&
+  a.burned == b.burned && a.fees == b.fees && a.complete == b.complete && a.migrated == b.migrated
+
+def readCurve (dep : LaunchDeployment) (curve : Pubkey) : IO Coin := readCoin dep (base58Encode curve)
+
+def launchMain : IO UInt32 := do
+  unless decide testLaunch.Valid do
+    IO.eprintln "The test coin's numbers are not Valid"; return 1
+  let soPath : System.FilePath := "onchain/build/bound_launch.so"
+  unless ← soPath.pathExists do
+    IO.eprintln "onchain/build/bound_launch.so is missing: run onchain/check.sh from the repository root first"; return 1
+  let so := (← IO.FS.readBinFile soPath).data
+  let payer ← keypair "payer"
+  let program ← keypair "bound_launch-program"
+  let ldr ← keyOf loader
+  say s!"deployer (devnet only) {payer.address}"
+  say s!"program                {program.address}"
+  let lamports ← balance payer.address
+  say s!"balance                {decimal lamports 9 4} SOL"
+  if lamports < 1200000000 then
+    IO.eprintln s!"Send about 1.5 devnet SOL to {payer.address} (for example from faucet.solana.com) and run this again."
+    return 2
+  let some (programData, _) := findProgramAddress [program.pub] ldr | throw <| IO.userError "No ProgramData address"
+  let deployTx ← deployProgram payer program so
+  unless ← verifyProgram program programData so do return 1
+  say "on chain: executable, and its bytes are build/bound_launch.so"
+
+  let dep : LaunchDeployment := { program := program.address, programData := base58Encode programData, soSha256 := toHex (sha256 so), soBytes := so.size }
+  let path : System.FilePath := "onchain/devnet-launch.json"
+  let old ← if ← path.pathExists then pure ((Json.parse (← IO.FS.readFile path)).toOption.getD Json.null) else pure Json.null
+  let mut testCoin := str old "testCoin"
+  let mut steps : Array Json := arr (old.getObjValD "testRun")
+  if testCoin.isEmpty then
+    -- The whole life of one coin. After each step Lean reads the curve and requires the model's state.
+    let me := payer.pub
+    let seed ← randomHex 8
+    let k ← newCoinKeys program.pub me seed
+    let l := testLaunch
+    let mut s := Bound.Launch.start l
+    let mut log : Array Json := #[]
+    let check (what : String) (expected : Bound.Launch.State) (sig : String) : IO Bound.Launch.State := do
+      let c ← readCurve dep k.curve
+      unless sameState c.state expected do
+        throw <| IO.userError s!"{what}: the curve on devnet is not the state Bound.Launch.apply gives\n chain {repr c.state}\n model {repr expected}"
+      say s!"{what}: chain = model ({sig})"
+      return c.state
+    let rents := (← rent 224, ← rent 82, ← rent 165)
+    let sig ← send [payer] ((← launchIxs me k seed l "Devnet test coin" "LPTEST" rents))
+    s ← check "launch" s sig
+    log := log.push (Json.mkObj [("step", "launch"), ("tx", sig)])
+    testCoin := base58Encode k.curve
+    -- buy on the curve
+    let buyStep (what : String) (lamportsIn : Nat) (first : Bool) (s : Bound.Launch.State) : IO (Bound.Launch.State × String) := do
+      let (_, out) := Bound.Launch.quoteBuy l s lamportsIn
+      let some next := Bound.Launch.step l s (.buy lamportsIn out) | throw <| IO.userError s!"{what}: step refuses it"
+      let sig ← send [payer] (← buyIxs me k first lamportsIn out)
+      return (← check what next sig, sig)
+    let (s1, t1) ← buyStep "buy 0.35 SOL" 350000000 true s
+    s := s1; log := log.push (Json.mkObj [("step", "buy"), ("tx", t1)])
+    -- sell half of it back
+    let held := (← readCoinWallet payer.address (some (base58Encode k.mint))).tokens.getD 0
+    let t := held / 2
+    let gross := Bound.Launch.sellGross s t
+    let net := gross - Bound.Launch.feeOf gross l.feeBps
+    let some afterSell := Bound.Launch.step l s (.sell t net) | throw <| IO.userError "sell: step refuses it"
+    let t2 ← send [payer] [← sellIx me k t net]
+    s ← check s!"sell {t} raw" afterSell t2
+    log := log.push (Json.mkObj [("step", "sell"), ("tx", t2)])
+    -- a refused trade: asking for one more token than the curve gives sends nothing
+    let (_, out) := Bound.Launch.quoteBuy l s 1000000
+    unless (Bound.Launch.step l s (.buy 1000000 (out + 1))).isNone do throw <| IO.userError "step should refuse a min above the output"
+    say "a min one above the output: step refuses it, so nothing is sent"
+    -- graduate
+    let (s3, t3) ← buyStep "buy 0.35 SOL, graduates" 350000000 false s
+    s := s3; log := log.push (Json.mkObj [("step", "buy"), ("tx", t3)])
+    unless s.complete do throw <| IO.userError "the curve should have graduated"
+    -- migrate
+    let some afterMigrate := Bound.Launch.step l s .migrate | throw <| IO.userError "migrate: step refuses it"
+    let t4 ← send [payer] [← migrateIx k]
+    s ← check "migrate" afterMigrate t4
+    log := log.push (Json.mkObj [("step", "migrate"), ("tx", t4)])
+    -- a pool trade
+    let (s5, t5) ← buyStep "buy 0.01 SOL in the pool" 10000000 false s
+    s := s5; log := log.push (Json.mkObj [("step", "buy"), ("tx", t5)])
+    -- the creator's fees
+    let some afterClaim := Bound.Launch.step l s .claim | throw <| IO.userError "claim: step refuses it"
+    let t6 ← send [payer] [claimIx me k]
+    s ← check "claim" afterClaim t6
+    log := log.push (Json.mkObj [("step", "claim"), ("tx", t6)])
+    steps := log
+    say s!"test coin {testCoin}: every step on devnet matched Bound.Launch.apply"
+
+  let record : List (String × Json) := [("cluster", "devnet"), ("programId", program.address), ("programData", base58Encode programData),
+    ("upgradeAuthority", payer.address), ("soSha256", toHex (sha256 so)), ("soBytes", so.size),
+    ("deployTx", if deployTx.isEmpty then old.getObjValD "deployTx" else deployTx), ("testCoin", testCoin),
+    ("testRun", .str ("[" ++ ", ".intercalate (steps.toList.map Json.compress) ++ "]"))]
+  IO.FS.writeFile path (jsonObject record ++ "\n")
+  say "wrote onchain/devnet-launch.json"
+  return 0
+
 /-! ## The run -/
 
-def main : IO UInt32 := do
+def perpMain : IO UInt32 := do
   unless (validChecks rules).all id do
     IO.eprintln "The market's rules are not Valid"; return 1
   let soPath : System.FilePath := "onchain/build/bound_perp.so"
@@ -184,37 +339,9 @@ def main : IO UInt32 := do
       return 2
   say s!"balance                {decimal lamports 9 4} SOL"
 
-  -- 2. The program, through a buffer, with room to grow to twice its size
   let some (programData, _) := findProgramAddress [program.pub] ldr | throw <| IO.userError "No ProgramData address"
-  let mut deployTx := ""
-  if !(← accountInfo program.address).isNull then
-    say "program already deployed; leaving it as it is"
-  else
-    let buffer ← newKey
-    let space := 37 + so.size
-    let initBuffer : Ix := { program := ldr, accounts := [metaW buffer.pub, metaR me], data := leBytes 0 4 }
-    let sig ← send [payer, buffer] [← createAccount me buffer.pub (← rent space) space ldr, initBuffer]
-    say s!"buffer {buffer.address} ({sig})"
-    let stdout ← IO.getStdout
-    for n in [0:(so.size + chunk - 1) / chunk] do
-      let part := so.extract (n * chunk) (n * chunk + chunk)
-      let write : Ix := { program := ldr, accounts := [metaW buffer.pub, signerW me], data := leBytes 1 4 ++ leBytes (n * chunk) 4 ++ leBytes part.size 8 ++ part }
-      let _ ← send [payer] [write]
-      stdout.putStr s!"\rwrote {n * chunk + part.size} of {so.size} bytes"
-      stdout.flush
-    say ""
-    let sysvars := [metaR (← keyOf rentSysvar), metaR (← keyOf clockSysvar), metaR (← keyOf systemProgram)]
-    let accounts := [signerW me, metaW programData, metaW program.pub, metaW buffer.pub] ++ sysvars ++ [signerW me]
-    let deploy : Ix := { program := ldr, accounts := accounts, data := leBytes 2 4 ++ leBytes (2 * so.size) 8 }
-    deployTx ← send [payer, program] [← computeLimit 400000, ← createAccount me program.pub (← rent 36) 36 ldr, deploy]
-    say s!"deployed ({deployTx})"
-  let info ← accountInfo program.address
-  unless (info.getObjValAs? Bool "executable").toOption == some true do
-    IO.eprintln "The program account is not executable"; return 1
-  -- ProgramData is 45 bytes of header, then the program
-  let onChain ← accountData (base58Encode programData)
-  unless onChain.extract 45 (45 + so.size) == so do
-    IO.eprintln "The program on devnet is not build/bound_perp.so"; return 1
+  let deployTx ← deployProgram payer program so
+  unless ← verifyProgram program programData so do return 1
   say "on chain: executable, and its bytes are build/bound_perp.so"
 
   -- 3. One market: devnet USDC, Pyth SOL/USD, the page's default rules
@@ -252,3 +379,6 @@ def main : IO UInt32 := do
   IO.FS.writeFile path (jsonObject record ++ "\n")
   say "wrote onchain/devnet.json"
   return 0
+
+def main (args : List String) : IO UInt32 :=
+  if args == ["launch"] then launchMain else perpMain

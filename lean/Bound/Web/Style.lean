@@ -474,6 +474,12 @@ def stylesheet : List Css := [
   rule ".pad-row" [("min-height", "56px"), ("border-bottom", "1px solid var(--line)"), ("color", "var(--sub)"), ("transition", "background-color 150ms var(--ease)")],
   rule ".pad-row:last-child" [("border-bottom", "0")],
   rule ".pad-row:hover" [("background", "var(--raised)")],
+  rule ".pad-head.coin-row, .pad-row.coin-row" [("grid-template-columns", "minmax(180px, 1.4fr) minmax(140px, 1fr) 136px 120px 80px 136px")],
+  rule ".pad-head.coin-row span:nth-child(n+3):nth-child(-n+5)" [("text-align", "right")],
+  rule "#launch-devnet .devnet-wallet" [("max-width", "560px")],
+  rule ".coin-progress" [("display", "grid"), ("gap", "6px"), ("padding", "0 20px 16px")],
+  rule ".coin-progress .curve-bar" [("margin", "0")],
+  rule ".coin-progress small" [("color", "var(--muted)"), ("font", "12px/16px var(--mono)")],
   rule ".pad-venue" [("font-size", "13px")],
   rule ".pad-progress" [("display", "flex"), ("align-items", "center"), ("gap", "8px")],
   rule ".pad-progress .curve-bar" [("flex", "1"), ("margin", "0")],
@@ -498,13 +504,15 @@ def stylesheet : List Css := [
     rule ".pad-cards" [("grid-template-columns", "1fr")],
     rule ".pad-head, .pad-row" [("grid-template-columns", "minmax(160px, 1.4fr) 120px minmax(100px, 0.8fr) 96px 96px 96px")],
     rule ".pad-head span:nth-child(6), .pad-row > span:nth-child(6)" [("display", "none")],
+    rule ".pad-head.coin-row span:nth-child(6), .pad-row.coin-row > span:nth-child(6)" [("display", "block")],
     rule ".token-grid" [("grid-template-columns", "1fr")],
     rule ".trade-panel" [("position", "static")]
   ],
   nest "@media (max-width: 780px)" [
     rule ".menu" [("display", "block")],
     rule ".pad-head, .pad-row" [("grid-template-columns", "minmax(0, 1fr) minmax(80px, 0.6fr) 88px"), ("padding", "0 16px")],
-    rule ".pad-head span:nth-child(2), .pad-row > span:nth-child(2), .pad-head span:nth-child(4), .pad-row > span:nth-child(4), .pad-head span:nth-child(5), .pad-row > span:nth-child(5)" [("display", "none")]
+    rule ".pad-head span:nth-child(2), .pad-row > span:nth-child(2), .pad-head span:nth-child(4), .pad-row > span:nth-child(4), .pad-head span:nth-child(5), .pad-row > span:nth-child(5)" [("display", "none")],
+    rule ".pad-head.coin-row, .pad-row.coin-row" [("grid-template-columns", "minmax(0, 1fr) minmax(80px, 0.6fr) 120px")]
   ],
   rule ".editor-tabs" [("overflow-y", "hidden"), ("scrollbar-width", "none")],
   rule ".modal-target:target" [("position", "fixed"), ("inset", "0"), ("z-index", "40")],

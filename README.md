@@ -82,6 +82,23 @@ The Launch section lets anyone state a coin. The server writes its `Certificate.
 
 `onchain/CheckTrace.lean` replays every instruction through `Bound.Launch.step` and writes the report the site shows. Last run: 286 instructions (226 ran, 60 refused, 162 after migration), every one matching the model. Compute: launch 4,935 CU, buy at most 3,121, sell at most 1,801, migrate 1,716.
 
+### On devnet
+
+BoundLaunch is deployed on Solana devnet as [`5sWEtxi1ee8r6vdSL5t1Li4pYAaTsFPvqYA3KNXCLx3E`](https://explorer.solana.com/address/5sWEtxi1ee8r6vdSL5t1Li4pYAaTsFPvqYA3KNXCLx3E?cluster=devnet). Anyone can launch and trade coins on it from the site, with free devnet SOL:
+
+- **Launch.** Under a certified launch, the launch page has a Launch it on devnet panel. Lean checks the numbers again, builds the transaction and the wallet signs it. The curve, the mint and its token account all come from the wallet and a seed, so the wallet is the only signer. The coin's name and ticker go on chain as a memo. An optional first buy goes in the same transaction.
+- **Trade.** `/coins` lists every coin the program holds. A coin's page (`/coin/:curve`) buys, sells, migrates a graduated curve, and claims the creator's fees. Each action passes `Bound.Launch.step` on the state Lean just read before a transaction is built, and the server refuses signed bytes that differ from it.
+- **Checks.** On every coin page Lean reads the mint and the curve's token account and checks them against the curve: nobody can mint or freeze, the supply is what the curve says, the curve holds every token it has not sold, and its SOL covers the reserve and the fees.
+
+The deployer ran a test coin through its whole life on devnet: launch, buy, sell, graduation, migration, a pool trade and a fee claim. After each step Lean read the curve back and required exactly the state `Bound.Launch.apply` gives. The transactions are in `onchain/devnet-launch.json`.
+
+```powershell
+cd lean; lake build deploy; cd ..
+lean/.lake/build/bin/deploy launch
+```
+
+It uses devnet-only keys in `onchain/.devnet-keys/`, which git ignores, or in `BOUND_DEVNET_KEYS`. `BOUND_DEVNET_RPC` sets the devnet RPC for the deployer and the server.
+
 ## Every launchpad, one set of rules
 
 DEX Screener reports no liquidity for a token still on a launchpad curve, so a liquidity rule alone would either block every new coin or let all of them through. LeanPad reads the curve itself:
@@ -111,6 +128,7 @@ A curve counts only if the launchpad's program owns both accounts and the pool t
 | `Web/Net.lean` | Solana RPC, DEX Screener and Jupiter over `curl`, with a short cache |
 | `Web/Desk.lean` | Token facts, the verdict under your rules, every curve in the feed, guarded buys, the launch check |
 | `Web/Pages.lean` | Every page, rendered as HTML |
+| `Web/Coins.lean` | Reads every devnet coin, checks each trade with `step` and compiles the transaction a wallet signs |
 | `Web/Api.lean` | The public JSON API under `/v1` |
 | `Serve.lean` | The server: routes, the rules cookie, static files |
 
@@ -127,6 +145,8 @@ Read-only JSON under `/v1`, answered by the same Lean code as the pages. Every r
 | `/v1/feed` | The newest Solana tokens LeanPad watches |
 | `/v1/launchpads` | Every pump.fun, LaunchLab and Meteora curve in the feed, read and judged by Lean |
 | `/v1/launch` | A launch's numbers checked, with a certificate the Lean kernel checked for them |
+| `/v1/coins` | Every coin on LeanPad's launch program on devnet |
+| `/v1/coin/:curve` | One devnet coin: its curve, price and progress |
 | `/v1/proofs` | Every theorem and the axioms it rests on |
 | `/v1/onchain` | The launch program's LiteSVM test report |
 
@@ -141,7 +161,7 @@ curl http://127.0.0.1:4173/v1/token/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
 - **What the proofs cover.** A theorem proves what it states. The proofs cover Lean's definitions and the facts given to them. They do not prove that the RPC or DEX Screener report honestly, that a route stays liquid, or that a wallet extension behaves.
 - **The swap transaction.** Lean checks the bytes of the transaction Jupiter assembles. It does not execute Jupiter's program, so the economic effect of the route is checked against the quote, not proven.
 - **Launchpad curves.** Lean decodes the account layouts each launchpad publishes, checked against live mainnet accounts. It does not run a launchpad's program. A spot-price bound is an upper bound, not the exact output, and fees only lower the real output further.
-- **The on-chain program.** The launchpad's promises are proven about the model. That `BoundLaunch` follows it is tested in LiteSVM and replayed by Lean, not proven. It is not deployed yet. lean-svm is experimental.
+- **The on-chain program.** The launchpad's promises are proven about the model. That `BoundLaunch` follows it is tested in LiteSVM and replayed by Lean, not proven. It runs on devnet, where SOL has no value, and is not on mainnet. lean-svm is experimental.
 - **The pool.** The pool is LeanPad's own constant-product pool inside the same program, not an external AMM. Its liquidity is locked because the program has no instruction that withdraws it.
 - **The feed.** It is DEX Screener's recent profiles and boosts, not every launch.
 
