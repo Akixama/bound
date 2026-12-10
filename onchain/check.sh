@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p build
 lake build BoundLaunch BoundPerp
-LEAN_PATH="$(lake env printenv LEAN_PATH)" ./vendor/lean-svm/.lake/build/bin/lean-svm build BoundLaunch BoundLaunch.entrypoint -o build/bound_launch.so
+LEAN_PATH="$(lake env printenv LEAN_PATH)" ./vendor/lean-svm/.lake/build/bin/lean-svm build BoundLaunch BoundLaunch.entrypoint -o build/bound_launch.so --certify
 LEAN_PATH="$(lake env printenv LEAN_PATH)" ./vendor/lean-svm/.lake/build/bin/lean-svm build BoundPerp BoundPerp.entrypoint -o build/bound_perp.so
 (cd test && cargo run --release && cargo run --release --bin perp)
 (cd ../lean && lake build Bound)

@@ -135,9 +135,9 @@ def coinPage (rules : Rules) (key : String) (path : String) : IO Out := do
   let r ← attempt do
     let dep ← launchDeployment
     let coin ← readCoin dep key
-    let (slot, accts) ← devnetAccounts #[coin.mint, coin.curveAta]
+    let (slot, accts) ← devnetAccounts #[coin.mint, coin.curveAta, dep.programData]
     let name ← coinNameOr key
-    pure (name, coinMain dep coin name slot (accts[0]?.join) (accts[1]?.join) (← rentFor 224))
+    pure (name, coinMain dep coin name slot (accts[0]?.join) (accts[1]?.join) (accts[2]?.join) (← rentFor 224))
   match r with
   | .ok ((n, t), html) => return .page 200 (layout c s!"{esc t} · {esc n} · LeanPad" html (script := true))
   | .error e => return .page 404 (layout c "Coin · LeanPad" s!"<div class='content-section back-row'><a class='text-link' href='/coins'>← Coins</a></div><section class='content-section'><div class='panel table-state error'>{esc e}</div></section>")

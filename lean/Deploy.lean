@@ -13,6 +13,11 @@ gives. Everything is Lean: the keys, the transactions, the signatures and the ch
   cd lean; lake build deploy; cd ..
   lean/.lake/build/bin/deploy          (BoundPerp)
   lean/.lake/build/bin/deploy launch   (BoundLaunch)
+  lean/.lake/build/bin/deploy launch freeze
+
+`freeze` sets the launch program's upgrade authority to none once the test coin has passed, so nobody
+can change the program again, and reads ProgramData back to confirm it. `BOUND_LAUNCH_PROGRAM` names
+the program's key file (default `bound_launch-program`); a new name deploys a new program.
 
 Run it from the repository root. Its keys are devnet-only, in the Solana CLI's format. They live in
 `$BOUND_DEVNET_KEYS`, or else in `onchain/.devnet-keys/`, which git ignores. A program that is deployed
@@ -212,7 +217,19 @@ def sameState (a b : Bound.Launch.State) : Bool :=
 
 def readCurve (dep : LaunchDeployment) (curve : Pubkey) : IO Coin := readCoin dep (base58Encode curve)
 
-def launchMain : IO UInt32 := do
+/-- ProgramData's upgrade authority: `none` once the program is frozen. Bytes 12..45 are bincode's
+    `Option<Pubkey>` after the 4-byte state tag and the 8-byte slot. -/
+def upgradeAuthority (programData : Pubkey) : IO (Option String) := do
+  let d ← accountData (base58Encode programData)
+  if byteAt d 12 == 0 then return none
+  return some (base58Encode (d.extract 13 45))
+
+/-- The upgradeable loader's SetAuthority with no new authority: the program can never change again. -/
+def freezeProgram (payer : Key) (programData : Pubkey) : IO String := do
+  let ldr ← keyOf loader
+  send [payer] [{ program := ldr, accounts := [metaW programData, signerW payer.pub], data := leBytes 4 4 }]
+
+def launchMain (freeze : Bool) : IO UInt32 := do
   unless decide testLaunch.Valid do
     IO.eprintln "The test coin's numbers are not Valid"; return 1
   let soPath : System.FilePath := "onchain/build/bound_launch.so"
@@ -220,14 +237,14 @@ def launchMain : IO UInt32 := do
     IO.eprintln "onchain/build/bound_launch.so is missing: run onchain/check.sh from the repository root first"; return 1
   let so := (← IO.FS.readBinFile soPath).data
   let payer ← keypair "payer"
-  let program ← keypair "bound_launch-program"
+  let program ← keypair ((← IO.getEnv "BOUND_LAUNCH_PROGRAM").getD "bound_launch-program")
   let ldr ← keyOf loader
   say s!"deployer (devnet only) {payer.address}"
   say s!"program                {program.address}"
   let lamports ← balance payer.address
   say s!"balance                {decimal lamports 9 4} SOL"
-  if lamports < 1200000000 then
-    IO.eprintln s!"Send about 1.5 devnet SOL to {payer.address} (for example from faucet.solana.com) and run this again."
+  if lamports < 1000000000 then
+    IO.eprintln s!"Send about 1 devnet SOL to {payer.address} (for example from faucet.solana.com) and run this again."
     return 2
   let some (programData, _) := findProgramAddress [program.pub] ldr | throw <| IO.userError "No ProgramData address"
   let deployTx ← deployProgram payer program so
@@ -236,7 +253,9 @@ def launchMain : IO UInt32 := do
 
   let dep : LaunchDeployment := { program := program.address, programData := base58Encode programData, soSha256 := toHex (sha256 so), soBytes := so.size }
   let path : System.FilePath := "onchain/devnet-launch.json"
-  let old ← if ← path.pathExists then pure ((Json.parse (← IO.FS.readFile path)).toOption.getD Json.null) else pure Json.null
+  let saved ← if ← path.pathExists then pure ((Json.parse (← IO.FS.readFile path)).toOption.getD Json.null) else pure Json.null
+  -- A record of another program says nothing about this one.
+  let old := if str saved "programId" == program.address then saved else Json.null
   let mut testCoin := str old "testCoin"
   let mut steps : Array Json := arr (old.getObjValD "testRun")
   if testCoin.isEmpty then
@@ -299,8 +318,19 @@ def launchMain : IO UInt32 := do
     steps := log
     say s!"test coin {testCoin}: every step on devnet matched Bound.Launch.apply"
 
+  let mut freezeTx := str old "freezeTx"
+  if freeze then
+    if (← upgradeAuthority programData).isNone then say "already frozen"
+    else
+      freezeTx ← freezeProgram payer programData
+      say s!"froze the program ({freezeTx})"
+  let authority ← upgradeAuthority programData
+  say s!"upgrade authority: {authority.getD "none, frozen"}"
+
   let record : List (String × Json) := [("cluster", "devnet"), ("programId", program.address), ("programData", base58Encode programData),
-    ("upgradeAuthority", payer.address), ("soSha256", toHex (sha256 so)), ("soBytes", so.size),
+    ("upgradeAuthority", match authority with | some a => Json.str a | none => Json.null), ("frozen", authority.isNone),
+    ("freezeTx", if freezeTx.isEmpty then Json.null else Json.str freezeTx), ("certified", (← IO.getEnv "BOUND_CERTIFIED") == some "1"),
+    ("leanSvm", (← IO.getEnv "BOUND_LEAN_SVM").getD ""), ("soSha256", toHex (sha256 so)), ("soBytes", so.size),
     ("deployTx", if deployTx.isEmpty then old.getObjValD "deployTx" else deployTx), ("testCoin", testCoin),
     ("testRun", .str ("[" ++ ", ".intercalate (steps.toList.map Json.compress) ++ "]"))]
   IO.FS.writeFile path (jsonObject record ++ "\n")
@@ -381,4 +411,7 @@ def perpMain : IO UInt32 := do
   return 0
 
 def main (args : List String) : IO UInt32 :=
-  if args == ["launch"] then launchMain else perpMain
+  match args with
+  | ["launch"] => launchMain false
+  | ["launch", "freeze"] => launchMain true
+  | _ => perpMain

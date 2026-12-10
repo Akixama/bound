@@ -84,18 +84,26 @@ The Launch section lets anyone state a coin. The server writes its `Certificate.
 
 ### On devnet
 
-BoundLaunch is deployed on Solana devnet as [`5sWEtxi1ee8r6vdSL5t1Li4pYAaTsFPvqYA3KNXCLx3E`](https://explorer.solana.com/address/5sWEtxi1ee8r6vdSL5t1Li4pYAaTsFPvqYA3KNXCLx3E?cluster=devnet). Anyone can launch and trade coins on it from the site, with free devnet SOL:
+BoundLaunch is deployed on Solana devnet as [`94UTWqJdy9yPFuMtXguLYYBy2V5UHGKo9C5u4F2KNzDt`](https://explorer.solana.com/address/94UTWqJdy9yPFuMtXguLYYBy2V5UHGKo9C5u4F2KNzDt?cluster=devnet). Anyone can launch and trade coins on it from the site, with free devnet SOL.
+
+- **Compiled with `lean-svm build --certify`** at lean-svm `11988d8`. lean-svm checks its own work on this program: the lowered code is well formed, all 155 optimizer steps are validated, register allocation and code generation refine the optimized program, and no unverified peephole rewrite runs. The binary is 16,392 bytes, sha256 `64350ae8…09bd`. What this does not cover: lean-svm's translation from Lean to its IR and its ELF writer are still trusted, and BoundLaunch has no end-to-end theorem tying the bytes to `Bound.Launch.step`. That link is tested instead, below.
+- **Frozen.** After the test coin passed, the deployer set the upgrade authority to none ([transaction](https://explorer.solana.com/tx/5TfycjpaNYQA8ikwEohNi69U57T62vmzgwDkezKyp4KP3yY27AKhVPxsBWsnFYBjgtniXnxYHgG5FeDKDJ6cKKU8?cluster=devnet)). Nobody, including LeanPad, can change the program. Every coin page reads ProgramData again and shows it.
+
+On the site:
 
 - **Launch.** Under a certified launch, the launch page has a Launch it on devnet panel. Lean checks the numbers again, builds the transaction and the wallet signs it. The curve, the mint and its token account all come from the wallet and a seed, so the wallet is the only signer. The coin's name and ticker go on chain as a memo. An optional first buy goes in the same transaction.
 - **Trade.** `/coins` lists every coin the program holds. A coin's page (`/coin/:curve`) buys, sells, migrates a graduated curve, and claims the creator's fees. Each action passes `Bound.Launch.step` on the state Lean just read before a transaction is built, and the server refuses signed bytes that differ from it.
 - **Checks.** On every coin page Lean reads the mint and the curve's token account and checks them against the curve: nobody can mint or freeze, the supply is what the curve says, the curve holds every token it has not sold, and its SOL covers the reserve and the fees.
 
-The deployer ran a test coin through its whole life on devnet: launch, buy, sell, graduation, migration, a pool trade and a fee claim. After each step Lean read the curve back and required exactly the state `Bound.Launch.apply` gives. The transactions are in `onchain/devnet-launch.json`.
+Before it froze the program, the deployer ran a test coin through its whole life on devnet: launch, buy, sell, graduation, migration, a pool trade and a fee claim. After each step Lean read the curve back and required exactly the state `Bound.Launch.apply` gives. The transactions are in `onchain/devnet-launch.json`.
 
 ```powershell
 cd lean; lake build deploy; cd ..
-lean/.lake/build/bin/deploy launch
+lean/.lake/build/bin/deploy launch          # deploy and run the test coin
+lean/.lake/build/bin/deploy launch freeze   # the same, then remove the upgrade authority
 ```
+
+The same binary passes `onchain/check.sh`: 281 random steps in LiteSVM, and Lean replays all 286 instructions through `Bound.Launch.step` with no difference.
 
 It uses devnet-only keys in `onchain/.devnet-keys/`, which git ignores, or in `BOUND_DEVNET_KEYS`. `BOUND_DEVNET_RPC` sets the devnet RPC for the deployer and the server.
 

@@ -25,6 +25,10 @@ structure LaunchDeployment where
   programData : String
   soSha256 : String
   soBytes : Nat
+  /-- Built with `lean-svm build --certify`, and the lean-svm commit. -/
+  certified : Bool := false
+  leanSvm : String := ""
+  frozen : Bool := false
 
 /-- `onchain/devnet-launch.json`, written by the deployer. -/
 def readLaunchDeployment : IO (Option LaunchDeployment) := do
@@ -32,7 +36,8 @@ def readLaunchDeployment : IO (Option LaunchDeployment) := do
   unless ← path.pathExists do return none
   let some j := (Json.parse (← IO.FS.readFile path)).toOption | return none
   return some { program := str j "programId", programData := str j "programData", soSha256 := str j "soSha256",
-                soBytes := (natOf (j.getObjValD "soBytes")).getD 0 }
+                soBytes := (natOf (j.getObjValD "soBytes")).getD 0,
+                certified := j.getObjValD "certified" == Json.bool true, leanSvm := str j "leanSvm", frozen := j.getObjValD "frozen" == Json.bool true }
 
 def launchDeployment : IO LaunchDeployment := do
   let some d ← readLaunchDeployment | throw <| IO.userError "LeanPad's launch program is not deployed in this build"
@@ -470,6 +475,11 @@ def coinsTable (coins : List (Coin × (String × String))) : String :=
   "<div class='panel pad-table'><div class='pad-head coin-row'><span>Coin</span><span>Progress</span><span>Price, per million</span><span>Market cap</span><span>Trades</span><span>Status</span></div>" ++
   String.join (coins.map fun (c, n) => coinRow c n) ++ "</div>"
 
+/-- How the launch program was built and whether it can change, as the deployer recorded and checked it. -/
+def programNote (d : LaunchDeployment) : String :=
+  (if d.certified then s!", compiled with lean-svm --certify{if d.leanSvm.isEmpty then "" else s!" ({d.leanSvm})"}" else "") ++
+  (if d.frozen then ", frozen: nobody can upgrade it" else "")
+
 def coinsSection (r : Except String (Nat × List (Coin × (String × String)))) (dep : Option LaunchDeployment) : String :=
   let action := "<a class='button-primary' href='/launch#launch'>Launch a coin</a>"
   "<section class='content-section' id='coins'>" ++
@@ -477,21 +487,29 @@ def coinsSection (r : Except String (Nat × List (Coin × (String × String)))) 
   (match r with
    | .error e => s!"<div class='panel table-state error'>Devnet could not be read: {esc e}</div>"
    | .ok (slot, coins) => coinsTable coins ++
-     s!"<p class='footnote'>Slot {commas slot}{match dep with | some d => s!" · program {explorerLink "address" d.program}" | none => ""}</p>") ++ "</section>"
+     s!"<p class='footnote'>Slot {commas slot}{match dep with | some d => s!" · program {explorerLink "address" d.program}{programNote d}" | none => ""}</p>") ++ "</section>"
 
-/-- What Lean checks on a coin page: the mint and the curve's token account against the curve's state. -/
-def coinChecks (c : Coin) (mint curveAta : Option Account) (rent : Nat) : List (String × String × Bool) :=
+/-- ProgramData holds `Option<Pubkey>` for the upgrade authority after a 4-byte tag and an 8-byte slot:
+    a 0 at byte 12 means nobody can replace the program. -/
+def programFrozen (programData : Option Account) : Bool :=
+  match programData with
+  | some a => decide (a.data.size ≥ 13 && readLE a.data 0 4 == 3 && readLE a.data 12 1 == 0)
+  | none => false
+
+/-- What Lean checks on a coin page: the mint and the curve's token account against the curve's state, and the program's upgrade authority. -/
+def coinChecks (c : Coin) (mint curveAta programData : Option Account) (rent : Nat) : List (String × String × Bool) :=
   let mintData := (mint.map (·.data)).getD #[]
   let ataBal := (curveAta >>= fun a => tokenBalance a.data)
   [("Nobody can mint more", "mintAuthority = none", decide (mintData.size == 82 && readLE mintData 0 4 == 0)),
    ("Nobody can freeze a holder", "freezeAuthority = none", decide (mintData.size == 82 && readLE mintData 46 4 == 0)),
    ("The supply is what the curve says", s!"{tokens (u64At mintData 36)} = {tokens c.totalSupply}", decide (mintData.size == 82 && u64At mintData 36 == c.totalSupply)),
    ("The curve holds every token it has not sold", s!"{tokens (ataBal.getD 0)} = {tokens c.held}", ataBal == some c.held),
-   ("Its SOL covers the reserve and the fees", s!"{sol c.lamports 4} ≥ {sol (rent + c.realSol + c.fees) 4}", decide (rent + c.realSol + c.fees ≤ c.lamports))]
+   ("Its SOL covers the reserve and the fees", s!"{sol c.lamports 4} ≥ {sol (rent + c.realSol + c.fees) 4}", decide (rent + c.realSol + c.fees ≤ c.lamports)),
+   ("Nobody can change the program", "upgradeAuthority = none", programFrozen programData)]
 
-def coinMain (dep : LaunchDeployment) (c : Coin) (name : String × String) (slot : Nat) (mint curveAta : Option Account) (rent : Nat) : String :=
+def coinMain (dep : LaunchDeployment) (c : Coin) (name : String × String) (slot : Nat) (mint curveAta programData : Option Account) (rent : Nat) : String :=
   let (n, t) := name
-  let checks := coinChecks c mint curveAta rent
+  let checks := coinChecks c mint curveAta programData rent
   let ok := checks.all (·.2.2)
   let pct := Launch.progressBps c.launch c.state / 100
   let head := s!"<div class='token-head'>{avatar t "" 48}<div><h1>{esc n}</h1><span>{esc t} · {c.status} · devnet</span><code>{c.mint}</code></div></div>"
